@@ -20,9 +20,16 @@ The integration also reads a device type byte from the controller's Bluetooth ad
 - Set RGB colour of entire strip
 - Set DIY LED patterns (not supported in Home Assistant)
 - Set brightness
-- Set effect & effect speed
+- Set effect & effect speed (see the TYPE1 note below)
 - Bulk paint entire strip using collections feature
 - Automatic discovery of supported devices in Home Assistant
+
+### Known issues with TYPE1 lights
+
+- The effect speed slider currently only works on TYPE2 lights.  On TYPE1 lights it has no effect.
+- Choosing an effect on a TYPE1 light also sets the controller's brightness to a low level, so effects can look dim.
+
+Both are being looked at (see #48).
 
 ## Not supported
 
@@ -171,7 +178,7 @@ tail -f /path/to/config/home-assistant.log | grep ideal_led
 When opening an issue, please include:
 
 1. **Debug logs** - Enable debug logging, reproduce the issue, then capture the relevant log entries
-2. **Device information** - The model/type of your LED device (visible in the device info)
+2. **Diagnostics** - On the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It includes the firmware string, advert data and the command type in use
 3. **Home Assistant version** - Found in Settings → About
 4. **Integration version** - Found in HACS or the manifest.json
 5. **Steps to reproduce** - What actions led to the problem
