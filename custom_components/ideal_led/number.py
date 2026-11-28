@@ -48,7 +48,7 @@ class IDEALLEDSpeedSlider(NumberEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device info."""
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={
                 (DOMAIN, self._instance.mac)
             },
@@ -57,6 +57,10 @@ class IDEALLEDSpeedSlider(NumberEntity):
             model=self._instance._model,
             sw_version=self._instance.firmware_version
         )
+        # Only set when known, so a missing advert never blanks the device page
+        if self._instance.advert_device_type:
+            info["hw_version"] = self._instance.advert_device_type
+        return info
 
     @property
     def native_value(self) -> float:

@@ -48,3 +48,13 @@ COMMAND_LOOKUP = {
 FIRMWARE_OVERRIDE = {
     "TR2503R004-01" : "TYPE2",
 }
+
+# Advertisement manufacturer data (issue #48).  The ideal LED+ app ignores the
+# firmware string and picks the device family from the advert instead:
+# company id 0x5254 ("TR"), data starting 00 61, then a device type byte
+# (0x0d = the 20x20 "curtain" Christmas tree, which speaks TYPE1).
+# REPORT ONLY for now: this is surfaced on the device page and in diagnostics
+# to collect data from more devices, and does NOT affect TYPE1/TYPE2 choice.
+ADVERT_COMPANY_ID = 0x5254
+ADVERT_DATA_PREFIX = bytes([0x00, 0x61])
+ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id

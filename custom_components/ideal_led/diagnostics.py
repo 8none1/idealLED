@@ -1,0 +1,29 @@
+"""Diagnostics for iDeal LED.
+
+Gives users a "Download diagnostics" button on the device page so they can
+attach the advert manufacturer data and firmware string to an issue (#48).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> dict[str, Any]:
+    instance = hass.data[DOMAIN][entry.entry_id]
+    # Refresh in case the device was not advertising when HA started
+    instance.refresh_advert()
+    return {
+        "name": instance.name,
+        "firmware_version": instance.firmware_version,
+        "model": instance._model,
+        "command_type": instance._command_type,
+        "advert": instance.advert,
+        "options": dict(entry.options),
+    }
