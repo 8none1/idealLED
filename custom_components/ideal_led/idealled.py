@@ -21,7 +21,16 @@ from collections.abc import Callable
 import traceback
 import logging
 import colorsys
-from .const import COMMAND_BYTES, COMMAND_LOOKUP, FIRMWARE_OVERRIDE
+from homeassistant.helpers import device_registry as dr
+from .const import (
+    COMMAND_BYTES,
+    COMMAND_LOOKUP,
+    FIRMWARE_OVERRIDE,
+    DOMAIN,
+    ADVERT_COMPANY_ID,
+    ADVERT_DATA_PREFIX,
+    ADVERT_DEVICE_TYPE_INDEX,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -94,6 +103,29 @@ WrapFuncType = TypeVar("WrapFuncType", bound=Callable[..., Any])
 def bytearray_to_hex_format(byte_array):
     hex_strings = ["0x{:02x}".format(byte) for byte in byte_array]
     return hex_strings
+
+
+def parse_advert(manufacturer_data: dict) -> dict:
+    """Describe the advert manufacturer data (issue #48).
+
+    Report only: nothing uses the result to choose the command type yet.
+    `manufacturer_data` is bleak/HA style: {company_id: bytes after the id}.
+    """
+    info = {
+        "raw": {
+            f"0x{cid:04x}": bytes(data).hex(" ") for cid, data in manufacturer_data.items()
+        },
+        "matched": False,
+        "device_type": None,
+    }
+    data = manufacturer_data.get(ADVERT_COMPANY_ID)
+    if data is None:
+        return info
+    data = bytes(data)
+    if data.startswith(ADVERT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+        info["matched"] = True
+        info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+    return info
 
 
 def _aes_ecb_encrypt(key: bytes, data) -> bytes:
@@ -210,6 +242,9 @@ class IDEALLEDInstance:
         self._firmware_version = fw_version
         self._model = self._detect_model()
         self._on_update_callbacks = []
+        # Advert info is report-only (issue #48), see refresh_advert()
+        self._advert: dict | None = None
+        self.refresh_advert()
 
         LOGGER.debug(
             f"Model information for device {self.name} : ModelNo {self._model}. MAC: {self._mac}. Delay: {self._delay}"
@@ -340,6 +375,52 @@ class IDEALLEDInstance:
     @property
     def firmware_version(self):
         return self._firmware_version
+
+    @property
+    def advert(self) -> dict | None:
+        return self._advert
+
+    @property
+    def advert_device_type(self) -> str | None:
+        """Human readable advert device type, e.g. 'Advert type 0x0d'."""
+        if self._advert and self._advert["device_type"] is not None:
+            return f"Advert type 0x{self._advert['device_type']:02x}"
+        return None
+
+    def refresh_advert(self) -> None:
+        """Read the last advert HA saw for this device and note its device type.
+
+        Report only for now (issue #48): the type is logged, shown as the
+        hardware version on the device page and included in diagnostics, so
+        we can collect data from more devices.  It does NOT change TYPE1/TYPE2.
+        """
+        try:
+            service_info = bluetooth.async_last_service_info(
+                self._hass, self._mac, connectable=False
+            )
+        except Exception as error:  # never let reporting break setup
+            LOGGER.debug("%s: Could not read advert: %s", self.name, error)
+            return
+        if service_info is None or not service_info.manufacturer_data:
+            return
+        previous = self.advert_device_type
+        self._advert = parse_advert(service_info.manufacturer_data)
+        current = self.advert_device_type
+        if current is None or current == previous:
+            return
+        LOGGER.info(
+            "%s: %s (manufacturer data %s), firmware %s, using %s",
+            self.name,
+            current,
+            self._advert["raw"],
+            self._firmware_version,
+            self._command_type,
+        )
+        # Entities may already be registered, so update the device page directly
+        registry = dr.async_get(self._hass)
+        device = registry.async_get_device(identifiers={(DOMAIN, self._mac)})
+        if device is not None and device.hw_version != current:
+            registry.async_update_device(device.id, hw_version=current)
     
     @property
     def rssi(self):
@@ -608,6 +689,10 @@ class IDEALLEDInstance:
 
             self._client = client
             self._reset_disconnect_timer()
+            # The device has definitely advertised by now, so pick up its type
+            # if it wasn't known at startup
+            if self.advert_device_type is None:
+                self.refresh_advert()
 
             # Subscribe to notification is needed for LEDnetWF devices to accept commands
             self._notification_callback = self._notification_handler

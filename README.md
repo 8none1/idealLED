@@ -12,6 +12,8 @@ The integration reads a firmware string from the controller (for example `TR2407
 
 Some controllers (for example some `IDL-` and `ISP-` lights) do not expose the firmware string at the usual location.  The integration looks for it in a few places and, if it cannot find it, falls back to TYPE2.  If your light does not respond to commands, enable debug logging (see below) and check the `Command type` line.  If it looks wrong, please log an issue with the firmware string from the logs.
 
+The integration also reads a device type byte from the controller's Bluetooth advert (the same place the official app looks) and shows it as the hardware version on the device page, for example `Advert type 0x0d`.  For now this is for information only and does not change which command set is used.  If you log an issue, please include it: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
+
 ## Supported Features
 
 - On / Off

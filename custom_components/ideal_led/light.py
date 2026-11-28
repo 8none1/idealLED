@@ -119,7 +119,7 @@ class IDEALLEDLight(LightEntity):
     @property
     def device_info(self):
         """Return device info."""
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={
                 # Serial numbers are unique identifiers within a specific domain
                 (DOMAIN, self._instance.mac)
@@ -129,6 +129,10 @@ class IDEALLEDLight(LightEntity):
             model=self._instance._model,
             sw_version=self.firmware_version
         )
+        # Only set when known, so a missing advert never blanks the device page
+        if self._instance.advert_device_type:
+            info["hw_version"] = self._instance.advert_device_type
+        return info
 
     @property
     def should_poll(self):
