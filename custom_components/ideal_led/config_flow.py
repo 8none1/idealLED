@@ -16,7 +16,7 @@ from homeassistant.components.bluetooth import (
 from bluetooth_sensor_state_data import BluetoothData
 from home_assistant_bluetooth import BluetoothServiceInfo
 
-from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA
+from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -28,7 +28,7 @@ class DeviceData(BluetoothData):
         manu_data = next(iter(self._discovery.manufacturer_data.values()), None)
         # LOGGER.debug(f"Manu data keys: {self._discovery.manufacturer_data.keys()}")
         # LOGGER.debug(f"Manufacturer Data: {manu_data}")
-        if discovery_info.name.lower().startswith("isp-") or discovery_info.name.lower().startswith("idl-"):
+        if self.supported():
             try:
                 if manu_data:
                     LOGGER.debug(f"DeviceData: {discovery_info}")
@@ -41,7 +41,9 @@ class DeviceData(BluetoothData):
         LOGGER.debug("Discovered bluetooth devices, DeviceData, : %s , %s", self._discovery.address, self._discovery.name)
 
     def supported(self):
-        return self._discovery.name.lower().startswith("isp-") or self._discovery.name.lower().startswith("idl-")
+        # Case-insensitive match on the known name prefixes (ISP-, IDL-, ULK-)
+        name = (self._discovery.name or "").lower()
+        return name.startswith(tuple(prefix.lower() for prefix in NAME_PREFIXES))
 
     def address(self):
         return self._discovery.address

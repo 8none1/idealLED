@@ -3,7 +3,8 @@
   "name": "iDeal Led",
   "bluetooth": [
       { "local_name": "ISP-*" },
-      { "local_name": "IDL-*"}
+      { "local_name": "IDL-*"},
+      { "local_name": "ULK-*" }
     ],
   "codeowners": ["@8none1"],
   "config_flow": true,

@@ -31,8 +31,15 @@ COMMAND_BYTES = {
     }
 }
 
+# Bluetooth local name prefixes of supported controllers.  Keep in sync with
+# the "bluetooth" matchers in manifest.json (HA reads those for discovery).
+#   - issue #51: ULK-xxxxxx is a 2 m x 2 m LED curtain using the iDeal LED app
+NAME_PREFIXES = ("ISP-", "IDL-", "ULK-")
+
+# Model (the last part of the firmware string) -> command type.
+#   - issue #51: R002-11 (firmware TR2312R002-11, the ULK- curtain) is TYPE1
 COMMAND_LOOKUP = {
-    "TYPE1" : ['R002-15', 'R003-01', 'R004-01', 'R005-03'],
+    "TYPE1" : ['R002-11', 'R002-15', 'R003-01', 'R004-01', 'R005-03'],
     "TYPE2" : ['R011-04', 'R012-01']
 }
 
