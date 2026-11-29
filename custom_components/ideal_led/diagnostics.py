@@ -25,5 +25,8 @@ async def async_get_config_entry_diagnostics(
         "model": instance._model,
         "command_type": instance._command_type,
         "advert": instance.advert,
+        # Shadow mode: what the candidate advert mapping would have picked
+        "advert_suggested_command_type": instance.advert_suggested_command_type,
+        "advert_comparison": instance.advert_comparison,
         "options": dict(entry.options),
     }
