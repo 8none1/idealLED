@@ -65,3 +65,15 @@ FIRMWARE_OVERRIDE = {
 ADVERT_COMPANY_ID = 0x5254
 ADVERT_DATA_PREFIX = bytes([0x00, 0x61])
 ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
+
+# Candidate advert device type -> command type mapping, built from user
+# reports.  SHADOW MODE: this is only compared against the firmware based
+# choice and the result is logged / put in diagnostics, so we can see whether
+# an advert based choice would have been right.  It does NOT change which
+# command set is used.  Only add types that a user has confirmed working.
+#   - issue #48: 0x0d, 20x20 "curtain" Christmas tree, TYPE1
+#   - issue #51: 0x18, ULK- 2 m x 2 m curtain (TR2312R002-11), TYPE1
+ADVERT_TYPE_LOOKUP = {
+    0x0D : "TYPE1",
+    0x18 : "TYPE1",
+}

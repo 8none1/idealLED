@@ -31,6 +31,7 @@ from .const import (
     ADVERT_COMPANY_ID,
     ADVERT_DATA_PREFIX,
     ADVERT_DEVICE_TYPE_INDEX,
+    ADVERT_TYPE_LOOKUP,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -388,6 +389,40 @@ class IDEALLEDInstance:
             return f"Advert type 0x{self._advert['device_type']:02x}"
         return None
 
+    @property
+    def advert_suggested_command_type(self) -> str | None:
+        """Command type the candidate advert mapping would pick, if any.
+
+        Shadow mode only (ADVERT_TYPE_LOOKUP in const.py): nothing acts on this.
+        """
+        if self._advert and self._advert["device_type"] is not None:
+            return ADVERT_TYPE_LOOKUP.get(self._advert["device_type"])
+        return None
+
+    @property
+    def advert_comparison(self) -> str:
+        """One line comparing the advert based suggestion with the type in use."""
+        if self.advert_device_type is None:
+            return "Advert check: no advert device type seen yet"
+        suggested = self.advert_suggested_command_type
+        if self._firmware_version is None:
+            # e.g. during the config flow, before the firmware string is read.
+            # _command_type is only the default here, so don't compare yet.
+            return (
+                f"Advert check: {self.advert_device_type} suggests {suggested}, "
+                "firmware string not read yet"
+            )
+        if suggested is None:
+            return (
+                f"Advert check: no candidate mapping for {self.advert_device_type} yet, "
+                f"firmware lookup chose {self._command_type}"
+            )
+        verdict = "AGREE" if suggested == self._command_type else "DISAGREE"
+        return (
+            f"Advert check: {self.advert_device_type} suggests {suggested}, "
+            f"firmware lookup chose {self._command_type}: {verdict} (report only)"
+        )
+
     def refresh_advert(self) -> None:
         """Read the last advert HA saw for this device and note its device type.
 
@@ -417,6 +452,9 @@ class IDEALLEDInstance:
             self._firmware_version,
             self._command_type,
         )
+        # Shadow mode: say what an advert based choice would have been, without
+        # acting on the answer
+        LOGGER.info("%s: %s", self.name, self.advert_comparison)
         # Entities may already be registered, so update the device page directly
         registry = dr.async_get(self._hass)
         device = registry.async_get_device(identifiers={(DOMAIN, self._mac)})
