@@ -457,9 +457,17 @@ class IDEALLEDInstance:
         LOGGER.info("%s: %s", self.name, self.advert_comparison)
         # Entities may already be registered, so update the device page directly
         registry = dr.async_get(self._hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, self._mac)})
-        if device is not None and device.hw_version != current:
-            registry.async_update_device(device.id, hw_version=current)
+        identifiers = {(DOMAIN, self._mac)}
+        if hasattr(registry, "async_get_devices"):
+            # async_get_device is deprecated (removed in HA 2027.8) because
+            # identifiers are no longer unique across config entries
+            devices = registry.async_get_devices(identifiers=identifiers)
+        else:  # older Home Assistant
+            device = registry.async_get_device(identifiers=identifiers)
+            devices = [device] if device is not None else []
+        for device in devices:
+            if device.hw_version != current:
+                registry.async_update_device(device.id, hw_version=current)
     
     @property
     def rssi(self):
