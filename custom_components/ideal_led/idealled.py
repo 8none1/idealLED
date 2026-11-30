@@ -32,6 +32,8 @@ from .const import (
     ADVERT_DATA_PREFIX,
     ADVERT_DEVICE_TYPE_INDEX,
     ADVERT_TYPE_LOOKUP,
+    UNKNOWN_FIRMWARE,
+    FIRMWARE_READ_ATTEMPTS,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -207,7 +209,9 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
 
 
 class IDEALLEDInstance:
-    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0) -> None:
+    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None) -> None:
+        # Config entry that owns the device; None for the config flow's instance
+        self._entry_id = entry_id
         self.loop = asyncio.get_running_loop()
         self._mac = address
         self._delay = delay
@@ -297,10 +301,34 @@ class IDEALLEDInstance:
         Description (0x2901) descriptor on the characteristics we use.  If
         nothing can be read, return an unknown version so setup can complete
         (the model then defaults to TYPE2).
+
+        A weak link (e.g. through a Bluetooth proxy) can drop in the middle of
+        the read, so reconnect and try again a few times before giving up
+        (from shruxx's fork, issue #51).
         """
-        await self._ensure_connected()
+        for attempt in range(1, FIRMWARE_READ_ATTEMPTS + 1):
+            await self._ensure_connected()
+            descr = await self._read_descr_once(self._client)
+            if descr is not None:
+                return descr
+            if self._client and self._client.is_connected:
+                # Still connected, so the descriptor really isn't there
+                break
+            LOGGER.debug(
+                "%s: connection dropped while reading firmware (attempt %s of %s)",
+                self.name, attempt, FIRMWARE_READ_ATTEMPTS,
+            )
+
+        LOGGER.warning(
+            f"Could not read firmware version from {self.name}. "
+            "Defaulting to unknown firmware"
+        )
+        return bytearray(b"unknown")
+
+    async def _read_descr_once(self, client) -> bytearray | None:
+        """One attempt at reading the firmware string.  None if not found."""
         try:
-            descr = await self._client.read_gatt_descriptor(7)
+            descr = await client.read_gatt_descriptor(7)
             LOGGER.debug(f"Descriptor (handle 7): {descr}")
             return descr
         except Exception as ex:
@@ -312,19 +340,49 @@ class IDEALLEDInstance:
                 if desc.uuid.lower() not in DESCRIPTOR_UUIDS:
                     continue
                 try:
-                    descr = await self._client.read_gatt_descriptor(desc.handle)
+                    descr = await client.read_gatt_descriptor(desc.handle)
                 except Exception as ex:
                     LOGGER.debug(f"{self.name}: could not read descriptor {desc.handle}: {ex}")
                     continue
                 if descr:
                     LOGGER.debug(f"Descriptor (handle {desc.handle}, {desc.uuid}): {descr}")
                     return descr
+        return None
 
-        LOGGER.warning(
-            f"Could not read firmware version from {self.name}. "
-            "Defaulting to unknown firmware"
+    def _firmware_unknown(self) -> bool:
+        """True when setup stored no usable firmware string.
+
+        None is left out on purpose: that is the config flow's own instance,
+        which reads the firmware itself straight after connecting.
+        """
+        return self._firmware_version in UNKNOWN_FIRMWARE
+
+    def firmware_callback(self, firmware: str, model: str | None) -> None:
+        """Called after a late firmware read.  __init__.py replaces this to
+        keep the firmware in the config entry."""
+        return
+
+    async def _refresh_firmware(self, client) -> None:
+        """The firmware was not readable at setup, so read it now and switch
+        to the command type it maps to."""
+        descr = await self._read_descr_once(client)
+        if not descr:
+            return
+        firmware = bytes(descr).decode("utf-8", errors="ignore").strip("\x00").strip()
+        if not firmware or firmware in UNKNOWN_FIRMWARE:
+            return
+        old_type = self._command_type
+        self._firmware_version = firmware
+        self._model = self._detect_model()
+        LOGGER.info(
+            "%s: firmware %s read after setup, command type %s (was %s)",
+            self.name, firmware, self._command_type, old_type,
         )
-        return bytearray(b"unknown")
+        registry = dr.async_get(self._hass)
+        device = self._registry_device(registry)
+        if device is not None:
+            registry.async_update_device(device.id, sw_version=firmware, model=self._model)
+        self.firmware_callback(firmware, self._model)
 
     async def _write(self, data: bytearray):
         """Send command to device and read response."""
@@ -457,9 +515,25 @@ class IDEALLEDInstance:
         LOGGER.info("%s: %s", self.name, self.advert_comparison)
         # Entities may already be registered, so update the device page directly
         registry = dr.async_get(self._hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, self._mac)})
+        device = self._registry_device(registry)
         if device is not None and device.hw_version != current:
             registry.async_update_device(device.id, hw_version=current)
+
+    def _registry_device(self, registry):
+        """This light's device registry entry, or None.
+
+        `async_get_device` is deprecated (stops working in HA 2027.8), but its
+        replacement `async_get_device_by_identifier` only exists in newer HA
+        releases, and hacs.json still allows 2023.11.  Use whichever is there.
+        """
+        if self._entry_id is None:
+            # Config flow: no device has been registered yet
+            return None
+        identifier = (DOMAIN, self._mac)
+        by_identifier = getattr(registry, "async_get_device_by_identifier", None)
+        if by_identifier is not None:
+            return by_identifier(identifier, self._entry_id)
+        return registry.async_get_device(identifiers={identifier})
     
     @property
     def rssi(self):
@@ -741,6 +815,8 @@ class IDEALLEDInstance:
             # undoes a command written straight after connecting (an off came back on). Write after that.
             if self._settle:
                 await asyncio.sleep(self._settle)
+            if self._firmware_unknown():
+                await self._refresh_firmware(client)
 
     def _resolve_characteristics(self, services: BleakGATTServiceCollection) -> bool:
         """Resolve characteristics."""
