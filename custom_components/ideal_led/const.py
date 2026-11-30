@@ -56,6 +56,13 @@ FIRMWARE_OVERRIDE = {
     "TR2503R004-01" : "TYPE2",
 }
 
+# Firmware strings that mean "not read at setup".  "unknown" is stored when the
+# read failed in the config flow; "0.0.1" is the fallback for entries made
+# before the firmware was stored.  Either one gets read again on the next
+# connection (see IDEALLEDInstance._refresh_firmware).
+UNKNOWN_FIRMWARE = ("unknown", "0.0.1")
+FIRMWARE_READ_ATTEMPTS = 3
+
 # Advertisement manufacturer data (issue #48).  The ideal LED+ app ignores the
 # firmware string and picks the device family from the advert instead:
 # company id 0x5254 ("TR"), data starting 00 61, then a device type byte
@@ -73,7 +80,10 @@ ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
 # command set is used.  Only add types that a user has confirmed working.
 #   - issue #48: 0x0d, 20x20 "curtain" Christmas tree, TYPE1
 #   - issue #51: 0x18, ULK- 2 m x 2 m curtain (TR2312R002-11), TYPE1
+#   - 0x10, ISP- strip (TR2211R005-01) and ISP- curtain (TR2309R012-01),
+#     both TYPE2, tested on the maintainer's own devices
 ADVERT_TYPE_LOOKUP = {
     0x0D : "TYPE1",
+    0x10 : "TYPE2",
     0x18 : "TYPE1",
 }

@@ -48,11 +48,14 @@ class IDEALLEDSpeedSlider(NumberEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device info."""
+        # No name here: the light entity names the device after the config
+        # entry.  instance.name falls back to "IDL-xxxx" when the device was not
+        # seen at startup, which renamed the device in the registry (from
+        # shruxx's fork, issue #51).
         info = DeviceInfo(
             identifiers={
                 (DOMAIN, self._instance.mac)
             },
-            name=self._instance.name,
             connections={(device_registry.CONNECTION_NETWORK_MAC, self._instance.mac)},
             model=self._instance._model,
             sw_version=self._instance.firmware_version
