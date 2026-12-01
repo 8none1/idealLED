@@ -16,8 +16,17 @@ COMMAND_BYTES = {
         "red_offset" :     6,
         "green_offset" :   5,
         "blue_offset" :    7,
+        # "06 LIGHT v" (v = 1-100).  Sent before the EFF packets.  This used to be
+        # a fixed 0x0C, which set every TYPE1 effect to 12% brightness (issue #51).
         "effects_bytes" :  bytearray.fromhex("06 4C 49 47 48 54 0C 00 00 00 00 00 00 00 00 00"),
         "effect_offset" :  5,
+        # Brightness and speed, as sent by the ideal LED+ app (issue #51, ULK curtain)
+        #   06 LIGHT v  -> brightness, v = 1-100, COLO stays at full value
+        #   06 SPEED v  -> effect speed, v = 0-100, the app follows it with LIGHT v
+        "light_bytes" :    bytearray.fromhex("06 4C 49 47 48 54 64 00 00 00 00 00 00 00 00 00"),
+        "light_offset" :   6,
+        "speed_bytes" :    bytearray.fromhex("06 53 50 45 45 44 32 00 00 00 00 00 00 00 00 00"),
+        "speed_offset" :   6,
     },
     "TYPE2" : {
         "turn_on_bytes"  : bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00"),

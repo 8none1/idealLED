@@ -577,7 +577,11 @@ class IDEALLEDInstance:
         else:
             brightness = max(0, min(255, brightness))
             self._brightness = brightness
-            if self._effect is not None:
+            if self._command_type == "TYPE1":
+                # TYPE1 brightness is its own LIGHT command, for colours and
+                # effects alike, so there's no need to resend COLO or EFF.
+                await self._write_light_type1(brightness)
+            elif self._effect is not None:
                 await self.set_effect(self._effect, brightness)
             else:
                 await self.set_rgb_color(self._hs_color, brightness)
@@ -612,6 +616,21 @@ class IDEALLEDInstance:
         else:
             self._brightness = brightness
         brightness_percent = int(brightness * 100 / 255)
+
+        if self._command_type == "TYPE1":
+            # TYPE1 (issue #51): the app sends COLO at the full 0-255 value and sets
+            # brightness separately with "06 LIGHT v", so do the same.  Scaling the
+            # RGB and shifting it >> 3 left only a handful of dim levels.
+            red, green, blue = rgb_color
+            LOGGER.debug("TYPE1 RGB colour %s, LIGHT %s%%", (red, green, blue), self._light_pct(brightness))
+            rgb_packet = bytearray(COMMAND_BYTES["TYPE1"]["rgb_bytes"])
+            rgb_packet[COMMAND_BYTES["TYPE1"]["red_offset"]]   = red
+            rgb_packet[COMMAND_BYTES["TYPE1"]["green_offset"]] = green
+            rgb_packet[COMMAND_BYTES["TYPE1"]["blue_offset"]]  = blue
+            await self._write(rgb_packet)
+            await self._write_light_type1(brightness)
+            return
+
         # Now adjust the RBG values to match the brightness
         red = int(rgb_color[0] * brightness / 255)
         green = int(rgb_color[1] * brightness / 255)
@@ -641,14 +660,19 @@ class IDEALLEDInstance:
         self._effect = effect
         self._color_mode = ColorMode.BRIGHTNESS
         effect_id = EFFECT_MAP.get(effect)
-        if effect_id > 11: effect = 11
+        if effect_id > 11: effect_id = 11  # was "effect = 11", which never capped the id
+        if brightness is None or brightness is NotImplemented:
+            brightness = self._brightness
         brightness_pct = int(brightness /255 * 100)
         # packet = bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 49 47 48 54 0C 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["effects_bytes"]
         if self._command_type == "TYPE1":
-            await self._write(packet)
+            # LIGHT at the HA brightness (was a fixed 12%), the EFF packets, then
+            # SPEED so the speed slider value is applied to the new effect.
+            await self._write_light_type1(brightness)
             await self.write_colour_data_type1(effect_id)
+            await self._write_speed_type1(self._effect_speed)
 
         elif self._command_type == "TYPE2":
             packet[COMMAND_BYTES[self._command_type]["effect_offset"]]  = effect_id
@@ -658,6 +682,30 @@ class IDEALLEDInstance:
             await self._write(packet)
             await self.write_colour_data_type2()
         
+    @staticmethod
+    def _light_pct(brightness: int) -> int:
+        """HA brightness (0-255) -> the 1-100 value LIGHT takes."""
+        return max(1, min(100, round(brightness * 100 / 255)))
+
+    @retry_bluetooth_connection_error
+    async def _write_light_type1(self, brightness: int):
+        """TYPE1 brightness: 06 LIGHT v, v = 1-100."""
+        packet = bytearray(COMMAND_BYTES["TYPE1"]["light_bytes"])
+        packet[COMMAND_BYTES["TYPE1"]["light_offset"]] = self._light_pct(brightness)
+        await self._write(packet)
+
+    @retry_bluetooth_connection_error
+    async def _write_speed_type1(self, speed: int):
+        """TYPE1 effect speed: 06 SPEED v (v = 0-100), then LIGHT v 50 ms later.
+
+        That pair is what the ideal LED+ app sends when its speed slider moves.
+        """
+        packet = bytearray(COMMAND_BYTES["TYPE1"]["speed_bytes"])
+        packet[COMMAND_BYTES["TYPE1"]["speed_offset"]] = max(0, min(100, speed))
+        await self._write(packet)
+        await asyncio.sleep(0.05)
+        await self._write_light_type1(self._brightness)
+
     @retry_bluetooth_connection_error
     async def write_colour_data_type1(self, effect_id: int):
         packet1 = bytearray.fromhex("0E 45 46 46 01 07 03 FF 00 00 FF 80 00 FF FF 00")
@@ -905,6 +953,11 @@ class IDEALLEDInstance:
         speed = max(1, min(100, speed))
         self._effect_speed = speed
         LOGGER.debug(f"Effect speed set to {speed}")
-        # If an effect is currently active, reapply it with the new speed
-        if self._effect is not None:
+        if self._effect is None:
+            return  # stored, and sent with the next effect
+        if self._command_type == "TYPE1":
+            # TYPE1 has its own SPEED command, no need to resend the effect
+            await self._write_speed_type1(speed)
+        else:
+            # TYPE2 carries the speed inside the effect packet, so reapply it
             await self.set_effect(self._effect, self._brightness)
