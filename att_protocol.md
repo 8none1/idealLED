@@ -885,3 +885,19 @@ Decimal:         09 76 65 77 80 78 00 10  00 10  00 00 00 00 00 00 - 10 lights
 Decrypted:       09 4C 41 4D 50 4E 00 64  00 64  00 00 00 00 00 00 - 100 lights
 Decimal:         09 76 65 77 80 78 00 100 00 100 00 00 00 00 00 00 - 100 lights
 
+
+
+## TYPE1 commands (issue #51)
+
+Confirmed by a user decrypting what the ideal LED+ app (Android, v3.1.7) sends to a TYPE1 `ULK-` curtain, firmware `TR2312R002-11`.  All are 16 byte AES encrypted packets, zero padded.
+
+| Command | Bytes | Notes |
+|---|---|---|
+| On | `06 LEDON` | |
+| Off | `06 LEDOFF` | |
+| Colour | `07 COLO G R B` | Note the order: green, red, blue.  Full 0-255 range, so the app sends `07 COLO 00 FF 00` for red. |
+| Brightness | `06 LIGHT v` | v = 1-100.  The app keeps COLO at full value and dims with LIGHT. |
+| Speed | `06 SPEED v` | v = 0-100.  The app sends `06 LIGHT v` 50 ms later. |
+| Effect | `0E EFF n 07 ...` x3 | The controller acks each with `06 EFF <n> OK`, but n doesn't seem to choose the effect: Effect 01 and 05 looked the same.  Needs an app capture. |
+
+TYPE2 is different: the app sends 5-bit colour (`0x1F` max) in `SGLS`, see `bt_snoop/clear/rgb_rgb_values_clear.txt`.
