@@ -154,18 +154,20 @@ class IDEALLEDLight(LightEntity):
         #         bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness_pct
         #         await self._instance.set_rgb_color(kwargs[ATTR_RGB_COLOR], bri)
         
+        # Always send the colour or effect, even when it matches what HA has
+        # cached.  The light can change without HA knowing (the app, the
+        # controller's own buttons or mic mode), and a same-colour turn_on is
+        # how a user or automation repaints it (issue #57).
         if ATTR_HS_COLOR in kwargs:
-            if kwargs[ATTR_HS_COLOR] != self.hs_color:
-                self._effect = None
-                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-                LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
-                await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
+            self._effect = None
+            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+            LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
+            await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
 
         if ATTR_EFFECT in kwargs:
-            if kwargs[ATTR_EFFECT] != self.effect:
-                self._effect = kwargs[ATTR_EFFECT]
-                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-                await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
+            self._effect = kwargs[ATTR_EFFECT]
+            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+            await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
