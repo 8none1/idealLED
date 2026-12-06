@@ -572,15 +572,14 @@ class IDEALLEDInstance:
     async def set_brightness(self, brightness: int):
         LOGGER.debug("Brightness only requested: " + str(brightness))
         LOGGER.debug("Current brightness: " + str(self._brightness))
-        if brightness == self._brightness:
-            return
+        # Always send, even when the brightness matches HA's cached value, so a
+        # brightness-only turn_on repaints a light changed outside HA (#57).
+        brightness = max(0, min(255, brightness))
+        self._brightness = brightness
+        if self._effect is not None:
+            await self.set_effect(self._effect, brightness)
         else:
-            brightness = max(0, min(255, brightness))
-            self._brightness = brightness
-            if self._effect is not None:
-                await self.set_effect(self._effect, brightness)
-            else:
-                await self.set_rgb_color(self._hs_color, brightness)
+            await self.set_rgb_color(self._hs_color, brightness)
 
     @retry_bluetooth_connection_error
     async def set_rgb_color(
