@@ -82,6 +82,7 @@ ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
 #   - issue #51: 0x18, ULK- 2 m x 2 m curtain (TR2312R002-11), TYPE1
 #   - 0x10, ISP- strip (TR2211R005-01) and ISP- curtain (TR2309R012-01),
 #     both TYPE2, tested on the maintainer's own devices
+#   - issue #57: 0x10, ISP- 50 bulb garland (TR2309R012-01), TYPE2
 ADVERT_TYPE_LOOKUP = {
     0x0D : "TYPE1",
     0x10 : "TYPE2",
