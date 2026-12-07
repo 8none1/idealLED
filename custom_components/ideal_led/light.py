@@ -125,7 +125,12 @@ class IDEALLEDLight(LightEntity):
                 (DOMAIN, self._instance.mac)
             },
             name=self.name,
-            connections={(device_registry.CONNECTION_NETWORK_MAC, self._instance.mac)},
+            connections={
+                (device_registry.CONNECTION_NETWORK_MAC, self._instance.mac),
+                # Lets HA's Bluetooth map show which adapter or proxy hears the
+                # light.  HA matches this case-sensitively, so uppercase it.
+                (device_registry.CONNECTION_BLUETOOTH, self._instance.mac.upper()),
+            },
             model=self._instance._model,
             sw_version=self.firmware_version
         )
