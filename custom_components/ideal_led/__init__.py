@@ -4,7 +4,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, Event, callback
 from homeassistant.const import CONF_MAC, EVENT_HOMEASSISTANT_STOP
 
-from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA
+from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO
 from .idealled import IDEALLEDInstance
 import logging
 
@@ -19,11 +19,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     delay = entry.options.get(CONF_DELAY, entry.data.get(CONF_DELAY, 60))
     settle = entry.options.get(CONF_SETTLE, DEFAULT_SETTLE)
     gamma = entry.options.get(CONF_GAMMA, DEFAULT_GAMMA)
+    command_set = entry.options.get(CONF_COMMAND_SET, COMMAND_SET_AUTO)
     fw_version = entry.data.get("fw_version", "0.0.1")
     LOGGER.debug(f"Config: delay data: {delay}")
 
     instance = IDEALLEDInstance(
-        entry.data[CONF_MAC], delay, fw_version, hass, settle, gamma, entry_id=entry.entry_id
+        entry.data[CONF_MAC], delay, fw_version, hass, settle, gamma, entry_id=entry.entry_id,
+        command_set=command_set,
     )
     #hass.data.setdefault(DOMAIN, {})[entry.entry_id] = instance
     hass.data.setdefault(DOMAIN, {})

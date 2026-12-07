@@ -24,6 +24,9 @@ async def async_get_config_entry_diagnostics(
         "firmware_version": instance.firmware_version,
         "model": instance._model,
         "command_type": instance._command_type,
+        # Set when the options form forces a command set (#62)
+        "command_type_forced": instance._forced_command_type is not None,
+        "command_type_detected": instance._auto_command_type,
         "advert": instance.advert,
         # Shadow mode: what the candidate advert mapping would have picked
         "advert_suggested_command_type": instance.advert_suggested_command_type,

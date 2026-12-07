@@ -34,6 +34,7 @@ from .const import (
     ADVERT_TYPE_LOOKUP,
     UNKNOWN_FIRMWARE,
     FIRMWARE_READ_ATTEMPTS,
+    COMMAND_SET_AUTO,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -209,7 +210,7 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
 
 
 class IDEALLEDInstance:
-    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None) -> None:
+    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO) -> None:
         # Config entry that owns the device; None for the config flow's instance
         self._entry_id = entry_id
         self.loop = asyncio.get_running_loop()
@@ -245,6 +246,11 @@ class IDEALLEDInstance:
         self._turn_on_cmd = None
         self._turn_off_cmd = None
         self._command_type = "TYPE2"
+        # Command set forced in the options form (#62), or None for "auto".
+        # _auto_command_type is what detection picked, kept for logs,
+        # diagnostics and the advert check.
+        self._forced_command_type = command_set if command_set in COMMAND_BYTES else None
+        self._auto_command_type = self._command_type
         self._firmware_version = fw_version
         self._model = self._detect_model()
         self._on_update_callbacks = []
@@ -257,6 +263,29 @@ class IDEALLEDInstance:
         )
 
     def _detect_model(self):
+        """Pick the command type from the firmware string, then apply the
+        command set forced in the options form, if any (#62)."""
+        model = self._detect_model_from_firmware()
+        self._auto_command_type = self._command_type
+        if self._forced_command_type is not None:
+            self._command_type = self._forced_command_type
+            LOGGER.warning(
+                "%s: command set forced to %s in the options (detection picked %s)",
+                self.name, self._command_type, self._auto_command_type,
+            )
+        return model
+
+    @property
+    def command_type_description(self) -> str:
+        """The command type in use, saying so if it was forced."""
+        if self._forced_command_type is None:
+            return self._command_type
+        return (
+            f"{self._command_type} (forced in options, "
+            f"detection picked {self._auto_command_type})"
+        )
+
+    def _detect_model_from_firmware(self):
         LOGGER.debug("Trying to detect model")
         LOGGER.debug(f"FW version: {self._firmware_version}")
         if self._firmware_version is None:
@@ -376,7 +405,7 @@ class IDEALLEDInstance:
         self._model = self._detect_model()
         LOGGER.info(
             "%s: firmware %s read after setup, command type %s (was %s)",
-            self.name, firmware, self._command_type, old_type,
+            self.name, firmware, self.command_type_description, old_type,
         )
         registry = dr.async_get(self._hass)
         device = self._registry_device(registry)
@@ -473,12 +502,12 @@ class IDEALLEDInstance:
         if suggested is None:
             return (
                 f"Advert check: no candidate mapping for {self.advert_device_type} yet, "
-                f"firmware lookup chose {self._command_type}"
+                f"firmware lookup chose {self._auto_command_type}"
             )
-        verdict = "AGREE" if suggested == self._command_type else "DISAGREE"
+        verdict = "AGREE" if suggested == self._auto_command_type else "DISAGREE"
         return (
             f"Advert check: {self.advert_device_type} suggests {suggested}, "
-            f"firmware lookup chose {self._command_type}: {verdict} (report only)"
+            f"firmware lookup chose {self._auto_command_type}: {verdict} (report only)"
         )
 
     def refresh_advert(self) -> None:
@@ -508,7 +537,7 @@ class IDEALLEDInstance:
             current,
             self._advert["raw"],
             self._firmware_version,
-            self._command_type,
+            self.command_type_description,
         )
         # Shadow mode: say what an advert based choice would have been, without
         # acting on the answer
