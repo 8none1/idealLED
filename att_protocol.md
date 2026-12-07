@@ -695,6 +695,17 @@ footer                                                     || ||
 
 ```
 
+### Graffiti notes from issue #57
+
+Reported by a user with a 50 bulb garland (`ISP-`, `TR2309R012-01`, TYPE2), using only packets already documented here.  Not tested by the maintainer.
+
+- Single-pixel graffiti packets are acked (`DOODOK`) but nothing changes on the string unless they are sent inside a DIY session, as the app does: send `DEN 00` before drawing and `DSTOP 01` after, which leaves DIY with the drawing showing.  `DSTOP 00` discards the drawing.  Flooding with pixel 100 works without the session.
+- Once a drawing is showing, more pixels can be drawn over it without another `DEN 00`.  Entering DIY again wipes the canvas, which makes the string flicker.
+- Leave about 40 ms between pixels.  Back-to-back writes left some bulbs dark.
+- The bulk upload (`DOOT` plus data frames) gave different results from run to run on this controller.  One pixel at a time was reliable.
+- Graffiti takes 8-bit colour, but the plain colour command on TYPE2 is sent as 5-bit (each value shifted right by 3), so the same RGB numbers look different on the two paths.
+- The controller thought it had 100 bulbs (see LED count below), but the string had 50.  Only positions 50 (far end) to 99 (plug end) lit, so bulb N counted from the plug was position 100 - N.
+
 ## Collections
 
 You can define a custom pattern in the App and then save it as a collection, you can then quickly apply that collection in bulk to the strip.
@@ -885,3 +896,4 @@ Decimal:         09 76 65 77 80 78 00 10  00 10  00 00 00 00 00 00 - 10 lights
 Decrypted:       09 4C 41 4D 50 4E 00 64  00 64  00 00 00 00 00 00 - 100 lights
 Decimal:         09 76 65 77 80 78 00 100 00 100 00 00 00 00 00 00 - 100 lights
 
+The count is written to the controller's flash.  If the count is wrong (for example, the app shows 100 lights on a 50 bulb string, as in #57), set the right number in the app instead of sending `LAMPN` by hand.
