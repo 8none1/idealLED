@@ -38,10 +38,23 @@
                     "reset": "Reset color when led turn on",
                     "delay": "Disconnect delay (0 equal never disconnect)",
                     "settle": "Settle time after connecting, in seconds (raise this if the light turns itself back on after an off)",
-                    "gamma": "Colour gamma correction, 1 to 3 (1 = off; try 2.2 if mixed colours such as purple look wrong)"
+                    "gamma": "Colour gamma correction, 1 to 3 (1 = off; try 2.2 if mixed colours such as purple look wrong)",
+                    "command_set": "Command set (leave on Auto unless asked to change it in a GitHub issue)"
+                },
+                "data_description": {
+                    "command_set": "Testing only. Forces the TYPE1 or TYPE2 command set instead of picking one from the firmware string. The wrong set stops colour, brightness and effects working. Set back to Auto when you are done."
                 }
             }
         }
     },
-    "title": "iDeal Led"
+    "title": "iDeal Led",
+    "selector": {
+        "command_set": {
+            "options": {
+                "auto": "Auto (recommended)",
+                "TYPE1": "TYPE1",
+                "TYPE2": "TYPE2"
+            }
+        }
+    }
 }

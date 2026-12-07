@@ -9,6 +9,11 @@ import voluptuous as vol
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
@@ -16,7 +21,7 @@ from homeassistant.components.bluetooth import (
 from bluetooth_sensor_state_data import BluetoothData
 from home_assistant_bluetooth import BluetoothServiceInfo
 
-from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA
+from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, COMMAND_SET_CHOICES
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -235,6 +240,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_DELAY: user_input[CONF_DELAY],
                 CONF_SETTLE: user_input[CONF_SETTLE],
                 CONF_GAMMA: user_input[CONF_GAMMA],
+                CONF_COMMAND_SET: user_input.get(CONF_COMMAND_SET, COMMAND_SET_AUTO),
             })
 
         return self.async_show_form(
@@ -247,6 +253,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     ),
                     vol.Optional(CONF_GAMMA, default=options.get(CONF_GAMMA, DEFAULT_GAMMA)): vol.All(
                         vol.Coerce(float), vol.Range(min=1, max=3)
+                    ),
+                    # Testing only (#62): force TYPE1 or TYPE2 instead of
+                    # detecting it from the firmware string
+                    vol.Optional(
+                        CONF_COMMAND_SET,
+                        default=options.get(CONF_COMMAND_SET, COMMAND_SET_AUTO),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=COMMAND_SET_CHOICES,
+                            mode=SelectSelectorMode.DROPDOWN,
+                            translation_key=CONF_COMMAND_SET,
+                        )
                     ),
                 }
             ), errors=errors

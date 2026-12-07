@@ -7,6 +7,12 @@ CONF_SETTLE = "settle"
 DEFAULT_SETTLE = 3  # seconds to wait after connecting before the first write
 CONF_GAMMA = "gamma"
 DEFAULT_GAMMA = 1.0  # 1.0 = no correction (send the plain HS->RGB value)
+# Options form: force a command set instead of picking one from the firmware
+# string.  Only for testing, when asked to in a GitHub issue (#62).  "auto"
+# keeps the normal detection.
+CONF_COMMAND_SET = "command_set"
+COMMAND_SET_AUTO = "auto"
+COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2"]
 
 COMMAND_BYTES = {
     "TYPE1" : {
