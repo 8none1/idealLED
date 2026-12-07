@@ -20,7 +20,7 @@ If a light is powered on but never shows up as discovered, it may be too far fro
 
 - On / Off
 - Set RGB colour of entire strip
-- Set DIY LED patterns (not supported in Home Assistant)
+- Set DIY LED patterns (not supported in Home Assistant, see below)
 - Set brightness
 - Set effect & effect speed (see the TYPE1 note below)
 - Bulk paint entire strip using collections feature
@@ -52,6 +52,11 @@ Then restart Home Assistant (reloading the integration isn't enough).  Your exis
 
 - Discovery of current light state
 - On-chip timer functionality
+- DIY per-bulb pictures and animations
+
+The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
+
+DIY per-bulb drawing stays out of the integration on purpose.  A Home Assistant light has one colour and an effect list, so per-bulb pictures don't fit it.  DIY behaviour also varies a lot between controllers (bulb counts that don't match the hardware, offsets into the pixel range, bulk uploads that only work some of the time), and it can't be tested across devices.  The integration sticks to the everyday commands the app itself sends.  The protocol notes in [att_protocol.md](att_protocol.md) cover DIY for anyone who wants to experiment in a fork (see #48 and #57).
 
 ## Home Assistant
 
