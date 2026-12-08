@@ -1,7 +1,23 @@
 # The ideal LED+ app's protocols (com.winkison.ledlight 3.1.7)
 
 What the official app sends, read from its decompiled code, and what the
-integration does with it.  Sections 0 to 7 were written for #62 (TYPE2, the
+integration does with it.
+
+There are two apps, and they are one codebase.  The original iDeal LED app
+(`com.tech.idealled`, latest 3.0.4 from February 2025, now gone from Google
+Play) was renamed to ideal LED+ (`com.winkison.ledlight`, 3.1.7):
+`com.tech.idealled` became `com.winkison.ledlight`, `com.tech.smartlights`
+became `com.winkison.smartlights` and `com.heaton.baselib` became
+`com.winkison.baselib`.  With the package names lined up, every protocol
+packet and call site is the same in 3.0.4 and 3.1.7 (SGLS, MULT, the colour
+list and its acks, TURN, LEDON/COLO/LIGHT/SPEED/EFF, the advert mapping).
+iDeal LED 2.6.6 (August 2023) builds the same packets.  It differs in two
+ways.  It sends an unknown advert type to the curtain (TYPE1) screen, where
+the later apps use TYPE2.  Its DIY screen starts at 25% brightness, which is
+where the `0x1F` colours in `bt_snoop/clear/rgb_rgb_values_clear.txt` come
+from.  The integration only uses the advert for the types in its table and
+falls back to the firmware string otherwise, so that default doesn't affect
+it.  Sections 0 to 7 were written for #62 (TYPE2, the
 R002-4 strip); section 8 adds TYPE1, and section 9 lists what this changed
 in 0.0.14.  Captures that back this up are in `bt_snoop/clear/`.
 
