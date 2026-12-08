@@ -28,10 +28,25 @@ If a light is powered on but never shows up as discovered, it may be too far fro
 
 ### Known issues with TYPE1 lights
 
-- The effect speed slider currently only works on TYPE2 lights.  On TYPE1 lights it has no effect.
-- Choosing an effect on a TYPE1 light also sets the controller's brightness to a low level, so effects can look dim.
+From 0.0.14 (in testing on the `type1-light-speed` branch, see #51), TYPE1 lights get the same brightness, colour and speed commands as the ideal LED+ app, so colours are full strength, the brightness slider dims both colours and effects, and the effect speed slider works.
 
-Both are being looked at (see #48).
+- Different effects can look the same on TYPE1 lights (on one TYPE1 curtain, Effect 01 and Effect 05 both showed a running rainbow).  We need a capture of the app choosing its built-in effects to fix this.
+
+## Testing a development branch
+
+Fixes are sometimes tested on a branch before a release.  HACS only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
+
+```sh
+cd /config
+cp -r custom_components/ideal_led ideal_led-backup
+wget -O /tmp/idealled.zip https://github.com/8none1/idealLED/archive/refs/heads/BRANCH.zip
+unzip -o /tmp/idealled.zip -d /tmp/idealled
+rm -rf custom_components/ideal_led
+cp -r /tmp/idealled/idealLED-BRANCH/custom_components/ideal_led custom_components/
+grep version custom_components/ideal_led/manifest.json
+```
+
+Then restart Home Assistant (reloading the integration isn't enough).  Your existing devices carry over.  To go back, use Redownload in HACS and pick the release you want, or copy `ideal_led-backup` back into `custom_components/ideal_led` and restart.
 
 ## Not supported
 
