@@ -12,7 +12,9 @@ DEFAULT_GAMMA = 1.0  # 1.0 = no correction (send the plain HS->RGB value)
 # keeps the normal detection.
 CONF_COMMAND_SET = "command_set"
 COMMAND_SET_AUTO = "auto"
-COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2"]
+# TYPE2_APP (#62, testing only): TYPE2 with packets built the way the
+# com.winkison.ledlight app builds them, see IDEALLEDInstance._is_app_style()
+COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2", "TYPE2_APP"]
 
 COMMAND_BYTES = {
     "TYPE1" : {
@@ -34,6 +36,19 @@ COMMAND_BYTES = {
         "blue_offset" :    11,
         "effects_bytes" :  bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00"),
         "effect_offset" :  5,
+    },
+    # Same commands as TYPE2, but set_rgb_color, set_effect and the colour list
+    # fill them in the way the app does (#62).  Separate bytearrays because the
+    # packets are modified in place.
+    "TYPE2_APP" : {
+        "turn_on_bytes"  : bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00"),
+        "turn_off_bytes" : bytearray.fromhex("05 54 55 52 4E 00 00 00 00 00 00 00 00 00 00 00"),
+        "rgb_bytes" :      bytearray.fromhex("0F 53 47 4C 53 00 01 64 32 00 00 00 00 00 00 64"),
+        "red_offset" :     9,
+        "green_offset" :   10,
+        "blue_offset" :    11,
+        "effects_bytes" :  bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00"),
+        "effect_offset" :  5,
     }
 }
 
@@ -44,9 +59,11 @@ NAME_PREFIXES = ("ISP-", "IDL-", "ULK-")
 
 # Model (the last part of the firmware string) -> command type.
 #   - issue #51: R002-11 (firmware TR2312R002-11, the ULK- curtain) is TYPE1
+#   - issue #62: R002-4 (firmware TR2212R002-4, ISP- pixel strips) is TYPE2.
+#     The app's capture shows the strip acking MULT and SGLS (MULTOK, SGLSOK).
 COMMAND_LOOKUP = {
     "TYPE1" : ['R002-11', 'R002-15', 'R003-01', 'R004-01', 'R005-03'],
-    "TYPE2" : ['R011-04', 'R012-01']
+    "TYPE2" : ['R011-04', 'R012-01', 'R002-4']
 }
 
 # Some newer hardware batches report the same short model string as older

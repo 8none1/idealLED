@@ -68,6 +68,23 @@ for i in range(1, 11):
     EFFECT_MAP[f"Effect {i:02d}"] = i
 
 EFFECT_LIST = sorted(EFFECT_MAP)
+
+# TYPE2_APP only (#62, testing): the app's "styles" for a static colour.  The
+# app sends these as SGLS with byte 5 = style index (0 = plain colour,
+# 1 = the two-colour style seen in the capture).  The second colour is fixed to
+# white for now because HA has no way to pick a second colour.
+STYLE_MAP = {f"Style {i:02d}": i - 1 for i in range(1, 11)}
+STYLE_SECOND_COLOUR = (255, 255, 255)
+
+# The app's 7-colour effect palette (decrypted from the #62 capture, written at
+# 50% brightness as 0x7f).  Used instead of our HSV rainbow in TYPE2_APP so the
+# only difference from the app is the data HA can't know.
+APP_EFFECT_PALETTE = [
+    (255, 0, 0), (255, 162, 0), (255, 255, 0), (0, 255, 0),
+    (0, 0, 255), (255, 0, 255), (255, 255, 255),
+]
+# The app pads the colour list write to this many bytes (when the MTU allows).
+APP_COLOUR_LIST_SIZE = 98
 EFFECT_ID_NAME = {v: k for k, v in EFFECT_MAP.items()}
 
 NAME_ARRAY = list(NAME_PREFIXES)
@@ -586,8 +603,14 @@ class IDEALLEDInstance:
     def hs_color(self):
         return self._hs_color
 
+    def _is_app_style(self) -> bool:
+        """TYPE2_APP: TYPE2 commands, filled in the way the app does (#62)."""
+        return self._command_type == "TYPE2_APP"
+
     @property
     def effect_list(self) -> list[str]:
+        if self._is_app_style():
+            return EFFECT_LIST + sorted(STYLE_MAP)
         return EFFECT_LIST
 
     @property
@@ -645,6 +668,9 @@ class IDEALLEDInstance:
         green = int(rgb_color[1] * brightness / 255)
         blue = int(rgb_color[2] * brightness / 255)
         LOGGER.debug("RGB colour adjusted for brightness: %s", (red, green, blue))
+        if self._is_app_style():
+            await self._write_sgls_app_style(0, (red, green, blue), (red, green, blue), brightness_percent)
+            return
         red   = int(red   >> 3) # You CAN send 8 bit colours to this thing, but you probably shouldn't for power reasons.  Thanks to the good folks at Hacker News for that insight.
         green = int(green >> 3)
         blue  = int(blue  >> 3)
@@ -660,9 +686,53 @@ class IDEALLEDInstance:
         # rgb_packet[14] = blue
         await self._write(rgb_packet)
 
+    async def _write_sgls_app_style(self, style: int, colour1, colour2, brightness_percent: int):
+        """SGLS as the app sends it (#62 capture), TYPE2_APP only.
+
+        App packets: 0F 53 47 4C 53 00 01 64 21 00 07 55 00 07 55 22 (plain)
+                     0F 53 47 4C 53 01 01 64 12 32 35 35 00 00 35 15 (style 2)
+        Our reading, from two packets only:
+          [5] style index, [6] always 01 in the app (we used to send 00),
+          [7] always 0x64, [8] speed %, [9-11] colour 1 and [12-14] colour 2
+          as full 8-bit RGB already scaled by brightness (no >>3), and
+          [15] brightness %.  For a plain colour the app repeats colour 1 in
+          [12-14]; our TYPE2 packet left 1F 00 00 (dim red) there.
+        """
+        packet = COMMAND_BYTES[self._command_type]["rgb_bytes"]
+        packet[5] = style
+        packet[6] = 0x01
+        packet[7] = 0x64
+        packet[8] = self._effect_speed
+        packet[9:12] = bytes(max(0, min(255, int(c))) for c in colour1)
+        packet[12:15] = bytes(max(0, min(255, int(c))) for c in colour2)
+        packet[15] = max(0, min(100, brightness_percent))
+        LOGGER.debug(
+            "TYPE2_APP SGLS: style %s, colour1 %s, colour2 %s, speed %s, brightness %s%%: %s",
+            style, tuple(colour1), tuple(colour2), self._effect_speed,
+            brightness_percent, bytearray_to_hex_format(packet),
+        )
+        await self._write(packet)
+
+    async def _set_style(self, effect: str, brightness: int):
+        """TYPE2_APP only: a static colour style (#62), see STYLE_MAP."""
+        style = STYLE_MAP[effect]
+        self._effect = effect
+        self._color_mode = ColorMode.HS
+        brightness_percent = int(brightness * 100 / 255)
+        h, s = self._hs_color if None not in self._hs_color else (0, 0)
+        rgb = colorsys.hsv_to_rgb(h / 360, s / 100, 1)
+        colour1 = [round(255 * (x ** self._gamma)) * brightness / 255 for x in rgb]
+        colour2 = [c * brightness / 255 for c in STYLE_SECOND_COLOUR]
+        await self._write_sgls_app_style(style, colour1, colour2, brightness_percent)
+
     @retry_bluetooth_connection_error
     # effect, reverse=0, speed=50, saturation=50, colour_data=COLOUR_DATA
     async def set_effect(self, effect: str, brightness: int | None = NotImplemented):
+        if brightness is NotImplemented or brightness is None:
+            brightness = self._brightness if self._brightness is not None else 255
+        if self._is_app_style() and effect in STYLE_MAP:
+            await self._set_style(effect, brightness)
+            return
         if effect not in EFFECT_LIST:
             LOGGER.error("Effect %s not supported", effect)
             return
@@ -678,13 +748,21 @@ class IDEALLEDInstance:
             await self._write(packet)
             await self.write_colour_data_type1(effect_id)
 
-        elif self._command_type == "TYPE2":
+        elif self._command_type in ("TYPE2", "TYPE2_APP"):
             packet[COMMAND_BYTES[self._command_type]["effect_offset"]]  = effect_id
             packet[6]  = 0 # reverse
             packet[8]  = self._effect_speed # speed (1-100)
             packet[10] = brightness_pct # 2024-11-16 Was: 100 # This was here before: brightness_pct # 50 # saturation (brightness?)
+            LOGGER.debug(
+                "%s MULT: effect %s, speed %s, brightness %s%%: %s",
+                self._command_type, effect_id, self._effect_speed, brightness_pct,
+                bytearray_to_hex_format(packet),
+            )
             await self._write(packet)
-            await self.write_colour_data_type2()
+            if self._is_app_style():
+                await self.write_colour_data_app_style(brightness_pct)
+            else:
+                await self.write_colour_data_type2()
         
     @retry_bluetooth_connection_error
     async def write_colour_data_type1(self, effect_id: int):
@@ -725,6 +803,34 @@ class IDEALLEDInstance:
             colour_data.append(colour[2])
         await self._write_colour_data(colour_data)
     
+    async def write_colour_data_app_style(self, brightness_pct: int):
+        """The effect colour list as the app writes it (#62), TYPE2_APP only.
+
+        App write: 16 00 7f 00 00 7f 51 00 ... 7f 7f 7f, then zeros to 98 bytes.
+        Differences from write_colour_data_type2:
+          - the length byte counts everything after it, including the 00
+            (7 colours: 0x16, we sent 0x15).  An older capture in
+            bt_snoop/clear/effects_custom.values.clear.txt has 0x13 for 6
+            colours, so n * 3 + 1 holds there too.
+          - the write is zero padded to 98 bytes, if the MTU is big enough.
+          - the app's palette (red, orange, yellow, green, blue, magenta,
+            white), scaled by brightness: 0x7f at 50%.
+        """
+        data = bytearray([len(APP_EFFECT_PALETTE) * 3 + 1, 0])
+        for colour in APP_EFFECT_PALETTE:
+            data += bytes(int(c * brightness_pct / 100) for c in colour)
+        # The app's 98 byte write fits its MTU; through a proxy the MTU may be
+        # smaller, so pad only as far as one write allows.
+        mtu = getattr(self._client, "mtu_size", None) or 23
+        size = min(APP_COLOUR_LIST_SIZE, mtu - 3)
+        if len(data) < size:
+            data += bytes(size - len(data))
+        LOGGER.debug(
+            "TYPE2_APP colour list (%s bytes, MTU %s): %s",
+            len(data), mtu, bytearray_to_hex_format(data),
+        )
+        await self._write_colour_data(data)
+
     @retry_bluetooth_connection_error
     async def write_colour_data(self, effect_id: int):
         # This is sent after switching to an effect to tell the device what sort of pattern to show.

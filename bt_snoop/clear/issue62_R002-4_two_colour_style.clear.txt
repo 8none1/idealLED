@@ -1,0 +1,57 @@
+# Issue #62: ISP-946E75, firmware TR2212R002-4 (hardware 22.3.137.8, firmware 22.12.2.4)
+# Captured by HerveKr from the com.winkison.ledlight app, 2026-12-08 ~09:00 Europe/Paris.
+# Selected the two-colour style (second of 10) with blue and white.
+# Raw: bt_snoop/raw/issue62_R002-4_two_colour_style.log
+# Columns: frame, time, direction, ATT opcode (52 = write cmd, 12 = write req, 1b = notify),
+# handle, length, value.  DEC = AES-ECB decrypted with the usual key.
+# Handles: 0x0006 = ...9600 command, 0x0009 = ...960a colour list, 0x000d = ...9601 notify,
+# 0x0082/0x0084 = separate vendor service (plaintext "pass" handshake, not sent by HA).
+#
+# Summary:
+#   VE / VE / CT handshake identical to what HA sends.
+#   MULT effect 7:     0A 4D 55 4C 54 07 00 64 50 07 32 ... -> MULTOK
+#   colour list (98 B): 16 00 + 7 colours at 0x7f (50%) + zero padding (length = n*3+1)
+#   SGLS plain:        0F 53 47 4C 53 00 01 64 21 00 07 55 00 07 55 22 -> SGLSOK
+#   SGLS style 2:      0F 53 47 4C 53 01 01 64 12 32 35 35 00 00 35 15 -> SGLSOK (sent twice)
+
+ 52 1796720414.477 TX op=12 h=0x000e len=2 01 00
+ 56 1796720414.648 TX op=12 h=0x0085 len=2 01 00
+ 62 1796720415.584 TX op=52 h=0x0082 len=17 00 13 2e 2d eb ed 2f ff 80 94 55 5c 3a fa 1a 6c a0
+ 63 1796720415.637 RX op=1b h=0x0084 len=17 01 69 7c 75 62 0c 39 92 b4 ee eb cd 7b 56 47 5b a3
+ 64 1796720415.856 TX op=52 h=0x0082 len=5 02 70 61 73 73
+ 65 1796720415.922 RX op=1b h=0x0084 len=17 00 53 24 6e 05 4c 91 b8 15 98 22 71 2b 30 45 e2 56
+ 66 1796720416.111 TX op=52 h=0x0082 len=17 01 7c 37 c7 ea ba ad 11 78 64 4c 29 2c 4e c3 db 68
+ 67 1796720416.148 RX op=1b h=0x0084 len=5 02 70 61 73 73
+ 68 1796720416.406 TX op=52 h=0x0082 len=14 fe dc ba c0 03 00 06 12 ff ff ff ff 00 ef
+ 69 1796720416.465 RX op=1b h=0x0084 len=20 fe dc ba 00 03 00 3e 00 12 02 00 20 05 01 00 00 00 00 09 02
+ 72 1796720416.595 TX op=52 h=0x0006 len=16 26 3a 91 cc 5f 1b f0 03 ce 43 7b 73 34 78 ad a2
+      DEC 03 56 45 00 00 00 00 00 00 00 00 00 00 00 00 00
+ 73 1796720416.642 RX op=1b h=0x000d len=16 ab 94 7d 5f 45 cc c1 e8 67 1b 77 90 ad 8b 25 ba
+      DEC 0b 56 30 32 32 2e 31 32 2e 32 2e 34 00 0c 56 31
+ 74 1796720416.797 TX op=52 h=0x0006 len=16 d1 2e 61 ad 95 a0 0b d3 c5 6b ee 6f 9c b5 45 fe
+      DEC 03 56 45 01 00 00 00 00 00 00 00 00 00 00 00 00
+ 75 1796720416.875 RX op=1b h=0x000d len=16 0a 9c a8 da 34 91 20 bb 3d 60 67 54 60 ba a0 3e
+      DEC 0c 56 31 32 32 2e 33 2e 31 33 37 2e 38 00 08 44
+ 76 1796720416.999 TX op=52 h=0x0006 len=16 18 c5 9b 94 13 43 e1 87 29 91 39 e7 25 16 d7 b6
+      DEC 0e 43 54 01 01 00 00 64 00 64 00 00 00 00 00 00
+ 77 1796720417.048 RX op=1b h=0x000d len=16 6e 5b 82 92 99 0b 78 9a d7 53 50 6a b1 d8 d8 10
+      DEC 09 43 4f 4e 4e 45 43 54 4f 4b 00 08 44 49 52 45
+ 78 1796720424.778 TX op=52 h=0x0006 len=16 7a 72 78 4e 85 99 b0 f3 8d 63 03 c8 0f 21 fa 83
+      DEC 0a 4d 55 4c 54 07 00 64 50 07 32 00 00 00 00 00
+ 79 1796720424.802 RX op=1b h=0x000d len=16 c6 8e d9 3a 89 11 10 ca b5 c8 06 7f 84 3d 04 e6
+      DEC 06 4d 55 4c 54 4f 4b 00 07 53 50 4c 41 59 4f 4b
+ 80 1796720424.805 TX op=52 h=0x0009 len=98 16 00 7f 00 00 7f 51 00 7f 7f 00 00 7f 00 00 00 7f 7f 00 7f 7f 7f 7f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ 81 1796720424.892 RX op=1b h=0x000d len=16 33 e9 43 ec 5a 7c fc 59 75 cd aa e4 97 bf 25 f2
+      DEC 08 4d 55 4c 54 43 50 4f 4b 00 08 53 47 4c 53 43
+ 82 1796720428.240 TX op=52 h=0x0006 len=16 b6 23 bf 92 bf f3 f3 05 83 c1 f7 4a ee dd ba 16
+      DEC 0f 53 47 4c 53 00 01 64 21 00 07 55 00 07 55 22
+ 83 1796720428.282 RX op=1b h=0x000d len=16 93 77 d9 a5 ce 41 38 7f bf c0 01 98 4a da bf 47
+      DEC 06 53 47 4c 53 4f 4b 00 06 4d 55 4c 54 4f 4b 00
+ 84 1796720430.954 TX op=52 h=0x0006 len=16 ea ec 75 f7 57 9c 47 d7 4b 6f 3f f6 ac 35 d8 43
+      DEC 0f 53 47 4c 53 01 01 64 12 32 35 35 00 00 35 15
+ 85 1796720431.048 RX op=1b h=0x000d len=16 93 77 d9 a5 ce 41 38 7f bf c0 01 98 4a da bf 47
+      DEC 06 53 47 4c 53 4f 4b 00 06 4d 55 4c 54 4f 4b 00
+ 86 1796720439.984 TX op=52 h=0x0006 len=16 ea ec 75 f7 57 9c 47 d7 4b 6f 3f f6 ac 35 d8 43
+      DEC 0f 53 47 4c 53 01 01 64 12 32 35 35 00 00 35 15
+ 87 1796720440.027 RX op=1b h=0x000d len=16 93 77 d9 a5 ce 41 38 7f bf c0 01 98 4a da bf 47
+      DEC 06 53 47 4c 53 4f 4b 00 06 4d 55 4c 54 4f 4b 00
