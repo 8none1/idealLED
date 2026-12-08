@@ -28,7 +28,8 @@
         },
         "abort": {
             "cannot_validate": "Unable to validate iDeal Led light",
-            "cannot_connect": "Unable to connect to iDeal Led"
+            "cannot_connect": "Unable to connect to iDeal Led",
+            "not_supported": "This light uses the iDeal LED app but isn't a type this integration can control (see the README)"
         }
     },
     "options": {

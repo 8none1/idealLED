@@ -32,6 +32,9 @@ from .const import (
     ADVERT_DATA_PREFIX,
     ADVERT_DEVICE_TYPE_INDEX,
     ADVERT_TYPE_LOOKUP,
+    ADVERT_AT_COMPANY_ID,
+    ADVERT_AT_DATA_PREFIX,
+    ADVERT_UNSUPPORTED_TYPES,
     UNKNOWN_FIRMWARE,
     FIRMWARE_READ_ATTEMPTS,
     COMMAND_SET_AUTO,
@@ -108,26 +111,66 @@ def bytearray_to_hex_format(byte_array):
 
 
 def parse_advert(manufacturer_data: dict) -> dict:
-    """Describe the advert manufacturer data (issue #48).
+    """Describe the advert manufacturer data (issues #48, #62).
 
-    Report only: nothing uses the result to choose the command type yet.
     `manufacturer_data` is bleak/HA style: {company_id: bytes after the id}.
+    "format" is "TR" (company 0x5254, data 00 61 <device type> ...), "AT"
+    (company 0x05d6, data 'AT' ..., no device type) or None.
     """
     info = {
         "raw": {
             f"0x{cid:04x}": bytes(data).hex(" ") for cid, data in manufacturer_data.items()
         },
         "matched": False,
+        "format": None,
         "device_type": None,
     }
     data = manufacturer_data.get(ADVERT_COMPANY_ID)
-    if data is None:
-        return info
-    data = bytes(data)
-    if data.startswith(ADVERT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+    if data is not None:
+        data = bytes(data)
+        if data.startswith(ADVERT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+            info["matched"] = True
+            info["format"] = "TR"
+            info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+            return info
+    data = manufacturer_data.get(ADVERT_AT_COMPANY_ID)
+    if data is not None and bytes(data).startswith(ADVERT_AT_DATA_PREFIX):
         info["matched"] = True
-        info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+        info["format"] = "AT"
     return info
+
+
+def advert_command_type(info: dict | None) -> str | None:
+    """The command type an advert maps to (as the app picks it), or None."""
+    if not info:
+        return None
+    if info.get("format") == "AT":
+        return "TYPE2"
+    if info.get("device_type") is not None:
+        return ADVERT_TYPE_LOOKUP.get(info["device_type"])
+    return None
+
+
+def discovery_verdict(name: str | None, manufacturer_data: dict) -> tuple[bool, str]:
+    """Should discovery offer this light?  (supported, reason for the log)
+
+    Accepted: an advert type we drive (or the "AT" format), or a known name
+    prefix (ISP-, IDL-, ULK-) unless the advert says it is one of the app's
+    other products.  Turned down: those other products, and adverts that only
+    matched the manufacturer data with an unknown type and no known name.
+    """
+    info = parse_advert(manufacturer_data or {})
+    named = (name or "").lower().startswith(tuple(p.lower() for p in NAME_PREFIXES))
+    device_type = info["device_type"]
+    if device_type in ADVERT_UNSUPPORTED_TYPES:
+        return False, f"advert type 0x{device_type:02x} is a product this integration doesn't support"
+    if advert_command_type(info) is not None:
+        return True, f"advert {info['format']} type {device_type} -> {advert_command_type(info)}"
+    if named:
+        return True, "name prefix"
+    if info["matched"]:
+        return False, f"advert type 0x{device_type:02x} is unknown and the name is not ISP-, IDL- or ULK-"
+    return False, "no matching name or advert"
 
 
 def _aes_ecb_encrypt(key: bytes, data) -> bytes:
@@ -548,14 +591,14 @@ class IDEALLEDInstance:
         """Human readable advert device type, e.g. 'Advert type 0x0d'."""
         if self._advert and self._advert["device_type"] is not None:
             return f"Advert type 0x{self._advert['device_type']:02x}"
+        if self._advert and self._advert.get("format") == "AT":
+            return "Advert format AT"
         return None
 
     @property
     def advert_suggested_command_type(self) -> str | None:
-        """Command type the advert device type maps to (ADVERT_TYPE_LOOKUP), if any."""
-        if self._advert and self._advert["device_type"] is not None:
-            return ADVERT_TYPE_LOOKUP.get(self._advert["device_type"])
-        return None
+        """Command type the advert maps to (ADVERT_TYPE_LOOKUP or the AT format), if any."""
+        return advert_command_type(self._advert)
 
     @property
     def advert_comparison(self) -> str:

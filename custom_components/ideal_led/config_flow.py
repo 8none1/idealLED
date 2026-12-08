@@ -1,5 +1,5 @@
 import asyncio
-from .idealled import IDEALLEDInstance
+from .idealled import IDEALLEDInstance, discovery_verdict
 from typing import Any
 
 from bluetooth_data_tools import human_readable_name
@@ -46,9 +46,12 @@ class DeviceData(BluetoothData):
         LOGGER.debug("Discovered bluetooth devices, DeviceData, : %s , %s", self._discovery.address, self._discovery.name)
 
     def supported(self):
-        # Case-insensitive match on the known name prefixes (ISP-, IDL-, ULK-)
-        name = (self._discovery.name or "").lower()
-        return name.startswith(tuple(prefix.lower() for prefix in NAME_PREFIXES))
+        """The app's rule: the advert manufacturer data, with the name prefixes
+        as a backstop.  See discovery_verdict in idealled.py."""
+        supported, reason = discovery_verdict(self._discovery.name, self._discovery.manufacturer_data)
+        LOGGER.debug("%s (%s): %s, %s", self._discovery.name, self._discovery.address,
+                     "supported" if supported else "not supported", reason)
+        return supported
 
     def address(self):
         return self._discovery.address

@@ -2,17 +2,45 @@
   "domain": "ideal_led",
   "name": "iDeal Led",
   "bluetooth": [
-      { "local_name": "ISP-*" },
-      { "local_name": "IDL-*"},
-      { "local_name": "ULK-*" }
-    ],
-  "codeowners": ["@8none1"],
+    {
+      "local_name": "ISP-*"
+    },
+    {
+      "local_name": "IDL-*"
+    },
+    {
+      "local_name": "ULK-*"
+    },
+    {
+      "manufacturer_id": 21076,
+      "manufacturer_data_start": [
+        0,
+        97
+      ]
+    },
+    {
+      "manufacturer_id": 1494,
+      "manufacturer_data_start": [
+        65,
+        84
+      ]
+    }
+  ],
+  "codeowners": [
+    "@8none1"
+  ],
   "config_flow": true,
-  "dependencies": ["bluetooth"],
+  "dependencies": [
+    "bluetooth"
+  ],
   "documentation": "https://github.com/8none1/idealLED/",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/8none1/idealLED/issues",
-  "requirements": ["bleak-retry-connector>=1.17.1","bleak>=0.17.0", "bluetooth-sensor-state-data>=1.5.0"],
-  "version": "0.0.14b3",
+  "requirements": [
+    "bleak-retry-connector>=1.17.1",
+    "bleak>=0.17.0",
+    "bluetooth-sensor-state-data>=1.5.0"
+  ],
+  "version": "0.0.14b4",
   "integration_type": "device"
 }

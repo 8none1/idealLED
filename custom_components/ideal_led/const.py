@@ -125,6 +125,23 @@ FIRMWARE_READ_ATTEMPTS = 3
 ADVERT_COMPANY_ID = 0x5254
 ADVERT_DATA_PREFIX = bytes([0x00, 0x61])
 ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
+# The app's second advert format (BleConfig.matchProduct2, "AiTURE"): company
+# id 0x05d6, data starting 'AT'.  It has no device type byte; the app drives
+# these lights as smartlights (ConnectDialog forces product type 3), so TYPE2.
+# No user has reported one yet.
+ADVERT_AT_COMPANY_ID = 0x05D6
+ADVERT_AT_DATA_PREFIX = b"AT"
+
+# Discovery (issue #62).  The app finds lights by the advert manufacturer data
+# above, never by name: its name filter list comes from the vendor's server
+# (["IDL"] in December 2026) and DeviceFilter.isFilter never filters anything
+# out.  manifest.json matches both advert formats as well as the name
+# prefixes.  The app also drives other products from the same advert, with
+# protocols this integration doesn't speak, so discovery turns these down:
+#   0x0f  25 lamp light strip (its own SGLS/MULT variant)
+#   0x12  ice bar, 0x13 railings, 0x14 RGB light
+#   0x15, 0x16, 0x17  "AB" lights
+ADVERT_UNSUPPORTED_TYPES = {0x0F, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17}
 
 # Advert device type -> command type, the way the app picks it.  Checked
 # before the firmware string (see IDEALLEDInstance._detect_model).
