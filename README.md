@@ -6,13 +6,22 @@
 
 Devices are coming on to the market which report as IDL or ISP lights but which use a different protocol.  Support for these lights can be added by a sample of the lights will be needed OR the gathering of `btsnoop` debug logs from an Android device.  If you are willing to help gather the data and test the new code, please log an issue.
 
-### Firmware versions and command types
+### How the command set is picked
 
-The integration reads a firmware string from the controller (for example `TR2407R004-01`) and uses it to pick the command set (TYPE1 or TYPE2).  The model part of the string (here `R004-01`) is not always enough on its own, because different manufacturing batches can report the same model but speak a different protocol.  For example, `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.
+These lights speak one of two command sets.  TYPE1 (`LEDON`, `COLO`, `LIGHT`, `SPEED`, `EFF`) is used by the Christmas trees and curtains.  TYPE2 (`TURN`, `SGLS`, `MULT`) is used by the strips, garlands and the `ISP-` curtains.  The official app (ideal LED+, `com.winkison.ledlight`) has both, and [app_protocol.md](app_protocol.md) documents them from the app's code.
 
-Lights are discovered automatically when their Bluetooth name starts with `ISP-`, `IDL-` or `ULK-`.  Some controllers (for example some `IDL-` and `ISP-` lights) do not expose the firmware string at the usual location.  The integration looks for it in a few places and, if it cannot find it, falls back to TYPE2.  If the read failed because of a weak Bluetooth link (the device page shows `unknown` as the firmware), the integration reads the firmware again the next time the light connects and switches to the right command set by itself.  If your light does not respond to commands, enable debug logging (see below) and check the `Command type` line.  If it looks wrong, please log an issue with the firmware string from the logs.  To try the other command set without waiting for a fix, use the **Command set** option (see Options below).
+From 0.0.14 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
 
-The integration also reads a device type byte from the controller's Bluetooth advert (the same place the official app looks) and shows it as the hardware version on the device page, for example `Advert type 0x0d`.  For now this is for information only and does not change which command set is used.  The integration also logs an `Advert check` line saying whether a choice based on the advert would have agreed with the choice made from the firmware string.  If you log an issue, please include it: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
+| Advert type | Command set | Seen on |
+|---|---|---|
+| `0x0d`, `0x0e`, `0x18` to `0x1c` | TYPE1 | Christmas tree (#48), `ULK-` curtain (#51) |
+| `0x10`, `0x11` | TYPE2 | `ISP-` strips, garland and curtain (#57, #62) |
+
+Other advert types belong to products the app drives with other protocols (ice bars, railings, the 25 lamp strip, RGB and "AB" lights), which the integration doesn't support.
+
+If the advert type is missing or not in the table, the integration falls back to the firmware string (for example `TR2407R004-01`), as it did before 0.0.14.  The model part of the string (here `R004-01`) is not always enough on its own, because different batches can report the same model but speak a different protocol: `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.  If neither tells it anything, it uses TYPE2, which is also the app's default.
+
+Lights are discovered automatically when their Bluetooth name starts with `ISP-`, `IDL-` or `ULK-`.  Some controllers do not expose the firmware string at the usual location.  The integration looks for it in a few places, and if the read failed because of a weak Bluetooth link (the device page shows `unknown` as the firmware), it reads the firmware again the next time the light connects.  The log has an `Advert check` line saying what the advert and the firmware string each pick.  If they disagree, the advert wins and a warning asks you to report it, because that is something we haven't seen yet.  If your light does not respond to commands, use the **Command set** option to try the other set (see Options below) and log an issue with your diagnostics: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
 
 If a light is powered on but never shows up as discovered, it may be too far from your Bluetooth adapter or proxy.  At a weak signal the light's advert often arrives without its name, so it cannot be matched.  Move the light closer to the adapter or proxy for setup.
 
@@ -20,17 +29,32 @@ If a light is powered on but never shows up as discovered, it may be too far fro
 
 - On / Off
 - Set RGB colour of entire strip
-- Set DIY LED patterns (not supported in Home Assistant, see below)
 - Set brightness
-- Set effect & effect speed (see the TYPE1 note below)
-- Bulk paint entire strip using collections feature
+- Effects and effect speed
+- Two-colour styles on TYPE2 lights (see below)
+- Set DIY LED patterns (not supported in Home Assistant, see below)
+- Bulk paint entire strip using collections feature (not in Home Assistant)
 - Automatic discovery of supported devices in Home Assistant
 
-### Known issues with TYPE1 lights
+### Effects
 
-From 0.0.14 (in testing on the `type1-light-speed` branch, see #51), TYPE1 lights get the same brightness, colour and speed commands as the ideal LED+ app, so colours are full strength, the brightness slider dims both colours and effects, and the effect speed slider works.
+TYPE1 lights have the 11 effects the app offers: **Effect 01** to **Effect 08**, **Effect 10**, **Effect 11** and **Effect 12**.  The number is the effect number the light takes.  Before 0.0.14 the list was 01 to 10, so **Effect 09** sent the one effect number the app never uses, and 11 and 12 were missing.
 
-- Different effects can look the same on TYPE1 lights (on one TYPE1 curtain, Effect 01 and Effect 05 both showed a running rainbow).  We need a capture of the app choosing its built-in effects to fix this.
+TYPE2 lights have 10 effects, **Effect 01** to **Effect 10**.  Effects 01 to 09 are the same as before 0.0.14.  **Effect 10** used to send an effect number the app never uses, which could freeze some strips (#62), and now sends the one effect HA never sent before.
+
+The effect colours are the app's default palette.  The effect speed slider works on both types.
+
+### Two-colour styles (TYPE2)
+
+TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles.  Every style takes two colours: the first is the light's colour, the second comes from a second light entity called **Second colour**, which is only available while a style is showing (white until you change it, black when you turn it off).  The app doesn't name its styles, so try them to see what each one does.  Choosing a colour on the main light goes back to a plain colour.
+
+### Changes to the commands in 0.0.14
+
+0.0.14 sends the same bytes as the app, read from the app's own code ([app_protocol.md](app_protocol.md)).  What you might notice:
+
+- **TYPE1**: colours go out at full strength with brightness as its own `LIGHT` command, effects follow the brightness slider (they used to be fixed at 12%), and the speed slider works.  The app's effect data is sent one frame at a time, waiting for the light's reply, which may fix effects that looked the same as each other (#51).
+- **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
+- If a TYPE2 light that worked before 0.0.14 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
 
 ## Testing a development branch
 
@@ -56,7 +80,7 @@ Then restart Home Assistant (reloading the integration isn't enough).  Your exis
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 
-DIY per-bulb drawing stays out of the integration on purpose.  A Home Assistant light has one colour and an effect list, so per-bulb pictures don't fit it.  DIY behaviour also varies a lot between controllers (bulb counts that don't match the hardware, offsets into the pixel range, bulk uploads that only work some of the time), and it can't be tested across devices.  The integration sticks to the everyday commands the app itself sends.  The protocol notes in [att_protocol.md](att_protocol.md) cover DIY for anyone who wants to experiment in a fork (see #48 and #57).
+DIY per-bulb drawing stays out of the integration on purpose.  A Home Assistant light has one colour and an effect list, so per-bulb pictures don't fit it.  DIY behaviour also varies a lot between controllers (bulb counts that don't match the hardware, offsets into the pixel range, bulk uploads that only work some of the time), and it can't be tested across devices.  The integration sticks to the everyday commands the app itself sends.  The protocol notes in [att_protocol.md](att_protocol.md) and [app_protocol.md](app_protocol.md) cover DIY for anyone who wants to experiment in a fork (see #48 and #57).
 
 ## Home Assistant
 
@@ -81,7 +105,7 @@ Open Settings -> Devices & Services -> iDeal LED -> Configure to change:
 - **Disconnect delay**: seconds of inactivity before the integration drops the Bluetooth connection. `0` means never disconnect.
 - **Settle time**: seconds to wait after connecting before the first command (0 to 10, default 3). Raise this if the light turns itself back on after being switched off.
 - **Colour gamma**: gamma correction for colours, 1 to 3 (default 1, which is off). Try `2.2` if mixed colours look wrong, for example purple looking light blue. It only changes the colour balance, not the brightness.
-- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces the TYPE1 or TYPE2 command set instead of picking one from the firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. While it is forced, the logs and diagnostics show both the forced set and the one detection picked. If forcing a set fixes your light, please log an issue with your firmware string so it can be added to the lookup table. **TYPE2_APP** is a test set for issue #62: TYPE2 commands filled in the way the official app fills them (8-bit colours, the app's effect colour list), plus extra **Style 01** to **Style 10** effects that try the app's static styles, with white as the second colour.
+- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces a command set instead of picking one from the advert and firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. **TYPE2 (old packets)** sends TYPE2 exactly as 0.0.13.2 did, for a TYPE2 light that worked before 0.0.14 and doesn't now. While a set is forced, the logs and diagnostics show both the forced set and the one detection picked.
 
 ### Colours look off?
 

@@ -703,7 +703,7 @@ Reported by a user with a 50 bulb garland (`ISP-`, `TR2309R012-01`, TYPE2), usin
 - Once a drawing is showing, more pixels can be drawn over it without another `DEN 00`.  Entering DIY again wipes the canvas, which makes the string flicker.
 - Leave about 40 ms between pixels.  Back-to-back writes left some bulbs dark.
 - The bulk upload (`DOOT` plus data frames) gave different results from run to run on this controller.  One pixel at a time was reliable.
-- Graffiti takes 8-bit colour, but the plain colour command on TYPE2 is sent as 5-bit (each value shifted right by 3), so the same RGB numbers look different on the two paths.
+- Graffiti takes 8-bit colour, but the plain colour command on TYPE2 was sent as 5-bit (each value shifted right by 3), so the same RGB numbers looked different on the two paths.  From 0.0.14 `SGLS` uses 8-bit colour too, as the app does (see [app_protocol.md](app_protocol.md)).
 - The controller thought it had 100 bulbs (see LED count below), but the string had 50.  Only positions 50 (far end) to 99 (plug end) lit, so bulb N counted from the plug was position 100 - N.
 
 ## Collections
@@ -910,6 +910,6 @@ Confirmed by a user decrypting what the ideal LED+ app (Android, v3.1.7) sends t
 | Colour | `07 COLO G R B` | Note the order: green, red, blue.  Full 0-255 range, so the app sends `07 COLO 00 FF 00` for red. |
 | Brightness | `06 LIGHT v` | v = 1-100.  The app keeps COLO at full value and dims with LIGHT. |
 | Speed | `06 SPEED v` | v = 0-100.  The app sends `06 LIGHT v` 50 ms later. |
-| Effect | `0E EFF n 07 ...` x3 | The controller acks each with `06 EFF <n> OK`, but n doesn't seem to choose the effect: Effect 01 and 05 looked the same.  Needs an app capture. |
+| Effect | `0E EFF n 07 ...` x3 | The controller acks each with `06 EFF <n> OK`.  Effect 01 and 05 looked the same in 0.0.13, when HA sent the three frames without waiting for those acks.  The app waits for each one, and sends LIGHT and SPEED after the last; 0.0.14 does the same (app_protocol.md section 8). |
 
-TYPE2 is different: the app sends 5-bit colour (`0x1F` max) in `SGLS`, see `bt_snoop/clear/rgb_rgb_values_clear.txt`.
+TYPE2 uses its own commands (`TURN`, `SGLS`, `MULT`).  An earlier note here said the app sends 5-bit colour in `SGLS`, from `bt_snoop/clear/rgb_rgb_values_clear.txt`.  That capture was made in an older version of the app, from its DIY screen, and has `0x1F` colours with 50% brightness, which the current app never produces.  The current app (3.1.7) scales full 8-bit colour by the brightness percentage (`bt_snoop/clear/effects_custom.values.clear.txt` has `0x7F` at 50%, and the decompiled code agrees), see [app_protocol.md](app_protocol.md).

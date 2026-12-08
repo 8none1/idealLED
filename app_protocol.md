@@ -1,4 +1,10 @@
-# com.winkison.ledlight ("ideal LED+") static RE: TYPE2 / R002-4 protocol
+# The ideal LED+ app's protocols (com.winkison.ledlight 3.1.7)
+
+What the official app sends, read from its decompiled code, and what the
+integration does with it.  Sections 0 to 7 were written for #62 (TYPE2, the
+R002-4 strip); section 8 adds TYPE1, and section 9 lists what this changed
+in 0.0.14.  Captures that back this up are in `bt_snoop/clear/`.
+
 
 APK: APKPure `d.apkpure.com/b/APK/com.winkison.ledlight?version=latest`, versionName 3.1.7 (Play listing title "ideal LED+").
 Plain APK (not a split bundle), native Java/Kotlin, not obfuscated. Decompiled with jadx 1.5.7.
@@ -164,8 +170,8 @@ server check (and forced-upgrade detection). Nothing in the LED command path dep
 | command | bytes (pre-encryption) |
 |---|---|
 | TURN | `05 'TURN' on(1/0)` |
-| LIGHT (brightness only) | `06 'LIGHT' pct` |
-| SPEED (speed only) | `06 'SPEED' 0..100` |
+| LIGHT (brightness only) | `06 'LIGHT' pct`: defined, but nothing in smartlights calls it |
+| SPEED (speed only) | `06 'SPEED' 0..100`: defined, but nothing in smartlights calls it |
 | VE | `03 'VE' 00` = PCB version, `03 'VE' 01` = firmware version |
 | DIRECT | `07 'DIRECT' reverse(1/0)` (direction only) |
 | MOVE | `04 'MOVE'` (locate/blink device) |
@@ -184,3 +190,54 @@ server check (and forced-upgrade detection). Nothing in the LED command path dep
 AB lights (product 8-10, `ledlight/ui8_4/EffectRgb84Activity.setSGLS`) use a short `05 'SGLS' item` then
 SPEED then LIGHT 300 ms apart. The 25-lamp strip (product 2, `ledlight/ble/LightStripBleSendData`) uses
 `09 'SGLS'/'MULT' idx rev 100 speed ncolours` with the same framed colour data (acks SGLSOK/MULTOK).
+
+
+Note on LIGHT and SPEED for TYPE2: `smartlights/ble/BleProtocol.sendLight` and
+`sendSpeed` exist, but no smartlights screen calls them.  Brightness and speed
+always travel inside SGLS ([8] speed, [15] brightness) or MULT ([8] speed,
+[10] brightness), so the integration resends whichever one is showing.
+
+## 8. TYPE1: the ledlight protocol (trees and curtains)
+
+Advert types 0x0d (tree, product 0), 0x0e (curtain, product 1) and 0x18-0x1c
+(curtain variants, products 11-16) open `ledlight/ui/home/TreeControlActivity`
+or `CurtainControlActivity`.  Both use `ledlight/ui/colour/ColourActivity` and
+`ledlight/ui/effect/LightEffectsActivity`, which build packets in
+`ledlight/core/data/Agreement`.  On/off: `ui/adatper/DeviceTypeAdapter` sends
+`TURN` for products 2-4 and `LEDON`/`LEDOFF` for the rest (7, RGB, has its own).
+
+| command | bytes (pre-encryption) | source |
+|---|---|---|
+| on / off | `06 'LEDON'`, `06 'LEDOFF'` | `getLightSwitch` |
+| colour | `07 'COLO' G R B` at full 0-255 | `getLedColor` |
+| brightness | `06 'LIGHT' v`, v 1-100 (0 is sent as 1) | `getLight`, `BleProtocol.sendLight` |
+| speed | `06 'SPEED' v`, v 0-100 | `getSpeed` |
+| effect frame | `0E 'EFF' mode colours (frame << 4 \| n) rgb...` | `getLedEffect` |
+| mode (screens) | `05 'MODE' n` | `getContentCommand` |
+
+The colour picker's second bar (`calculationByColour`) mixes the colour towards
+white (saturation), it doesn't dim it; dimming is always `LIGHT`.
+
+Effects (`LightEffectsActivity`): 11 tiles, `selectItemBg(view, i)` with
+i = 0-7, 9, 10, 11 (8 is skipped), and `EffectAgreement.sendData` sends mode
+i + 1.  So the effects are modes **1-8 and 10-12**; mode 9 is never sent.
+The colours are fixed: FF0000 FF8000 FFFF00 00FF00 00FFFF 0000FF 8000FF.
+`EffectAgreement.getSendData` splits them into 9 byte frames (3 colours),
+the last one shorter, and sends the next frame on the ack `06 'EFF' n 'OK'`
+(`parseDataReok`: bytes 1-3 'EFF', 5-6 'OK').  When the last frame is acked,
+`onFinishSend` waits 60 ms, sends `LIGHT`, waits 60 ms, sends `SPEED`.
+
+## 9. What 0.0.14 changed because of this
+
+| Area | Up to 0.0.13.2 | 0.0.14 (as the app) |
+|---|---|---|
+| Choosing TYPE1/TYPE2 | firmware string only | advert type first (`ADVERT_TYPE_LOOKUP`), firmware string as fallback |
+| TYPE1 colour | `COLO` scaled by brightness and `>> 3` | `COLO` full value, then `LIGHT` |
+| TYPE1 effects | `LIGHT 0C` (12%), then 3 EFF frames without waiting, modes 1-10 | EFF frames one ack at a time, `LIGHT`, `SPEED`; modes 1-8, 10-12 |
+| TYPE1 speed | not sent | `SPEED` then `LIGHT` |
+| TYPE2 colour | `SGLS 00 00 64 50 r g b 1F 00 00 32`, 5-bit colour | `SGLS 00 00 64 speed r g b r g b pct`, 8-bit colour * pct |
+| TYPE2 effects | MULT ids 1-10 (10 is never sent by the app) | MULT ids 1-9 and 0 ("Effect 10") |
+| TYPE2 colour list | `15 00` + 21 bytes, blind | `16 00` + 21 bytes, padded to 98 (or 20 byte frames), after MULTOK, acks MULTREOK / MULTCPOK |
+| TYPE2 styles | none | "Style 01"-"Style 10" (SGLS [5]) and the "Second colour" light |
+
+The old TYPE2 packets are still available as the `TYPE2_LEGACY` command set.

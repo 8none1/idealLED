@@ -42,7 +42,7 @@
                     "command_set": "Command set (leave on Auto unless asked to change it in a GitHub issue)"
                 },
                 "data_description": {
-                    "command_set": "Testing only. Forces the TYPE1, TYPE2 or TYPE2_APP command set instead of picking one from the firmware string. The wrong set stops colour, brightness and effects working. Set back to Auto when you are done."
+                    "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.0.14 and does not now. Set back to Auto when you are done."
                 }
             }
         }
@@ -54,7 +54,7 @@
                 "auto": "Auto (recommended)",
                 "TYPE1": "TYPE1",
                 "TYPE2": "TYPE2",
-                "TYPE2_APP": "TYPE2, app-style packets (testing, issue #62)"
+                "TYPE2_LEGACY": "TYPE2 (old packets, up to 0.0.13.2)"
             }
         }
     }

@@ -37,9 +37,14 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
             config_entry.data.get("name", "unknown"),
             err
         )
-    async_add_devices(
-        [IDEALLEDLight(instance, config_entry.data["name"], config_entry.entry_id)]
-    )
+    entities = [IDEALLEDLight(instance, config_entry.data["name"], config_entry.entry_id)]
+    # TYPE2 lights have two-colour styles (the "Style" effects); the second
+    # colour gets its own light, available only while a style is showing.
+    if instance.supports_styles:
+        entities.append(
+            IDEALLEDSecondColourLight(instance, config_entry.data["name"], config_entry.entry_id)
+        )
+    async_add_devices(entities)
 
 
 class IDEALLEDLight(LightEntity):
@@ -187,6 +192,64 @@ class IDEALLEDLight(LightEntity):
     def light_local_callback(self):
         self.async_write_ha_state()
 
+    async def async_added_to_hass(self) -> None:
+        # Refresh when the second colour light changes the effect state
+        self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+
     async def update_ha_state(self) -> None:
         await self._instance.update()
+        self.async_write_ha_state()
+
+
+class IDEALLEDSecondColourLight(LightEntity):
+    """Colour 2 of the TYPE2 two-colour styles ("Style 01" to "Style 10").
+
+    The app gives every style two colours.  The main light's colour is colour
+    1; this light sets colour 2.  It is only available while a style is
+    showing, like the background colour light in lednetwf_ble.  Turning it
+    off sends black as colour 2.  Brightness follows the main light, because
+    the device takes one brightness for both colours.
+    """
+
+    _attr_icon = "mdi:palette-swatch-variant"
+    _attr_supported_color_modes = {ColorMode.HS}
+    _attr_color_mode = ColorMode.HS
+    _attr_should_poll = False
+
+    def __init__(self, instance: IDEALLEDInstance, name: str, entry_id: str) -> None:
+        self._instance = instance
+        self._entry_id = entry_id
+        self._attr_name = f"{name} Second colour"
+        self._attr_unique_id = f"{instance.mac}_second_colour"
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        # No name: links to the device made by the main light
+        return DeviceInfo(identifiers={(DOMAIN, self._instance.mac)})
+
+    @property
+    def available(self) -> bool:
+        return self._instance.style_active
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._instance.is_on) and self._instance.second_is_on
+
+    @property
+    def brightness(self):
+        return self._instance.brightness
+
+    @property
+    def hs_color(self):
+        return self._instance.second_hs_color
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._instance.set_second_colour(kwargs.get(ATTR_HS_COLOR), on=True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._instance.set_second_colour(on=False)
         self.async_write_ha_state()

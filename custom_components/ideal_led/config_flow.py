@@ -197,9 +197,10 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             await self._instance.update()
             self.firmware_version = await self._instance._read_descr()
             self._instance._firmware_version = self.firmware_version
+            # Pick up the advert if it arrived after the instance was made,
+            # then choose the command type now the firmware is known too
+            self._instance._read_advert()
             self._instance._detect_model()
-            # Shadow mode advert comparison (report only), now the firmware is known
-            self._instance.refresh_advert()
             LOGGER.info("%s: %s", self._instance.name, self._instance.advert_comparison)
             await self._instance.turn_on()
             await asyncio.sleep(1)
