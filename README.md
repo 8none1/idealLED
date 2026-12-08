@@ -8,7 +8,9 @@ Devices are coming on to the market which report as IDL or ISP lights but which 
 
 ### How the command set is picked
 
-These lights speak one of two command sets.  TYPE1 (`LEDON`, `COLO`, `LIGHT`, `SPEED`, `EFF`) is used by the Christmas trees and curtains.  TYPE2 (`TURN`, `SGLS`, `MULT`) is used by the strips, garlands and the `ISP-` curtains.  The official app (ideal LED+, `com.winkison.ledlight`) has both, and [app_protocol.md](app_protocol.md) documents them from the app's code.
+These lights speak one of two command sets.  TYPE1 (`LEDON`, `COLO`, `LIGHT`, `SPEED`, `EFF`) is used by the Christmas trees and curtains.  TYPE2 (`TURN`, `SGLS`, `MULT`) is used by the strips, garlands and the `ISP-` curtains.  The official app has both, and [app_protocol.md](app_protocol.md) documents them from the app's code.
+
+There are two official apps, and they send the same commands.  The original **iDeal LED** app (`com.tech.idealled`, no longer on Google Play) was renamed to **ideal LED+** (`com.winkison.ledlight`).  The code was decompiled from both (iDeal LED 2.6.6 and 3.0.4, ideal LED+ 3.1.7), and every colour, brightness, effect, speed and on/off command is the same in all three, so lights set up with either app work the same way here.  The only difference found: iDeal LED 2.6.6 (2023) treated an unknown advert type as TYPE1, where the later versions use TYPE2.  The integration doesn't rely on that default (see below).
 
 From 0.0.14 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
 
@@ -53,7 +55,7 @@ TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles
 0.0.14 sends the same bytes as the app, read from the app's own code ([app_protocol.md](app_protocol.md)).  What you might notice:
 
 - **TYPE1**: colours go out at full strength with brightness as its own `LIGHT` command, effects follow the brightness slider (they used to be fixed at 12%), and the speed slider works.  The app's effect data is sent one frame at a time, waiting for the light's reply, which may fix effects that looked the same as each other (#51).
-- **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
+- **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  The cap came from an early capture of the iDeal LED app's DIY screen, which looked like 5-bit colour but was the app dimming red to 25% of 50% brightness.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
 - If a TYPE2 light that worked before 0.0.14 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
 
 ## Testing a development branch
