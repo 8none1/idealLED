@@ -7,10 +7,13 @@
 # Handles: 0x0006 = ...9600 command, 0x0009 = ...960a colour list, 0x000d = ...9601 notify,
 # 0x0082/0x0084 = separate vendor service (plaintext "pass" handshake, not sent by HA).
 #
+# Byte meanings from the decompiled app (ideal LED+ 3.1.7): SGLS [6] and MULT [6] are direction,
+# MULT [9] is the colour count, the colour list waits for MULTOK and ends with MULTCPOK.
+# The fe dc ba / "pass" writes on 0x0082 are the JieLi OTA library (RcspAuth, target info), not LED control.
 # Summary:
 #   VE / VE / CT handshake identical to what HA sends.
 #   MULT effect 7:     0A 4D 55 4C 54 07 00 64 50 07 32 ... -> MULTOK
-#   colour list (98 B): 16 00 + 7 colours at 0x7f (50%) + zero padding (length = n*3+1)
+#   colour list (98 B): frame [data bytes + 1][frame index 0] + 7 colours at 0x7f (50%) + zero padding
 #   SGLS plain:        0F 53 47 4C 53 00 01 64 21 00 07 55 00 07 55 22 -> SGLSOK
 #   SGLS style 2:      0F 53 47 4C 53 01 01 64 12 32 35 35 00 00 35 15 -> SGLSOK (sent twice)
 

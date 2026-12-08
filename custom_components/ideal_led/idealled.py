@@ -83,8 +83,13 @@ APP_EFFECT_PALETTE = [
     (255, 0, 0), (255, 162, 0), (255, 255, 0), (0, 255, 0),
     (0, 0, 255), (255, 0, 255), (255, 255, 255),
 ]
-# The app pads the colour list write to this many bytes (when the MTU allows).
-APP_COLOUR_LIST_SIZE = 98
+# Colour list frames, from the app (MutilColorAgreement.getSendData): each frame
+# is [data bytes + 1][frame index][data], zero padded.  96 data bytes per frame
+# when the MTU is 100 or more, otherwise 18 (20 byte frames).
+APP_FRAME_DATA_LARGE = 96
+APP_FRAME_DATA_SMALL = 18
+# How long to wait for an ack notification (MULTOK etc.) before carrying on.
+APP_ACK_TIMEOUT = 1.5
 EFFECT_ID_NAME = {v: k for k, v in EFFECT_MAP.items()}
 
 NAME_ARRAY = list(NAME_PREFIXES)
@@ -256,6 +261,8 @@ class IDEALLEDInstance:
         self._brightness = 255
         self._effect = None
         self._effect_speed = 50
+        # TYPE2_APP (#62): acks we are waiting for, by name (b"MULTOK", ...)
+        self._ack_events: dict[bytes, asyncio.Event] = {}
         self._color_mode = ColorMode.HS
         self._write_uuid = None
         self._write_colour_uuid = None
@@ -462,7 +469,30 @@ class IDEALLEDInstance:
         LOGGER.debug(
             f"BLE Notification decrypted: {self.name}: {bytearray_to_hex_format(clear_data)}"
         )
+        # TYPE2_APP (#62): wake anything waiting for this ack.  Acks are a length
+        # byte then ASCII (06 'MULTOK'), sometimes followed by older bytes.
+        for name, event in self._ack_events.items():
+            if name in clear_data:
+                LOGGER.debug("%s: ack %s", self.name, name.decode())
+                event.set()
         # self.local_callback()
+
+    def _expect_ack(self, name: bytes) -> asyncio.Event:
+        """Start listening for an ack.  Call before the write that causes it."""
+        event = asyncio.Event()
+        self._ack_events[name] = event
+        return event
+
+    async def _wait_ack(self, name: bytes, event: asyncio.Event) -> bool:
+        """Wait for an ack from _expect_ack.  Logs and returns False on timeout."""
+        try:
+            await asyncio.wait_for(event.wait(), APP_ACK_TIMEOUT)
+            return True
+        except asyncio.TimeoutError:
+            LOGGER.debug("%s: no %s ack within %ss, carrying on", self.name, name.decode(), APP_ACK_TIMEOUT)
+            return False
+        finally:
+            self._ack_events.pop(name, None)
 
     @property
     def mac(self):
@@ -691,21 +721,23 @@ class IDEALLEDInstance:
 
         App packets: 0F 53 47 4C 53 00 01 64 21 00 07 55 00 07 55 22 (plain)
                      0F 53 47 4C 53 01 01 64 12 32 35 35 00 00 35 15 (style 2)
-        Our reading, from two packets only:
-          [5] style index, [6] always 01 in the app (we used to send 00),
-          [7] always 0x64, [8] speed %, [9-11] colour 1 and [12-14] colour 2
-          as full 8-bit RGB already scaled by brightness (no >>3), and
-          [15] brightness %.  For a plain colour the app repeats colour 1 in
-          [12-14]; our TYPE2 packet left 1F 00 00 (dim red) there.
+        Layout from the app (smartlights BleProtocol.sendSingleColor):
+          [5] style 0-9, [6] direction (0 = the app's default, 1 = reversed;
+          the capture had 1 because the reverse button was on), [7] always
+          100, [8] speed 0-100, [9-11] colour 1 and [12-14] colour 2 as full
+          8-bit RGB already scaled by brightness (no >>3), [15] brightness %
+          5-100.  For a plain colour the app repeats colour 1 in [12-14]; our
+          TYPE2 packet left 1F 00 00 (dim red) there.
         """
+        brightness_percent = max(5, min(100, brightness_percent))
         packet = COMMAND_BYTES[self._command_type]["rgb_bytes"]
         packet[5] = style
-        packet[6] = 0x01
+        packet[6] = 0x00
         packet[7] = 0x64
         packet[8] = self._effect_speed
         packet[9:12] = bytes(max(0, min(255, int(c))) for c in colour1)
         packet[12:15] = bytes(max(0, min(255, int(c))) for c in colour2)
-        packet[15] = max(0, min(100, brightness_percent))
+        packet[15] = brightness_percent
         LOGGER.debug(
             "TYPE2_APP SGLS: style %s, colour1 %s, colour2 %s, speed %s, brightness %s%%: %s",
             style, tuple(colour1), tuple(colour2), self._effect_speed,
@@ -739,8 +771,11 @@ class IDEALLEDInstance:
         self._effect = effect
         self._color_mode = ColorMode.BRIGHTNESS
         effect_id = EFFECT_MAP.get(effect)
-        if effect_id > 11: effect = 11
+        if effect_id > 11: effect_id = 11
         brightness_pct = int(brightness /255 * 100)
+        if self._is_app_style():
+            await self._set_effect_app_style(effect_id - 1, brightness_pct)
+            return
         # packet = bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 49 47 48 54 0C 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["effects_bytes"]
@@ -748,21 +783,13 @@ class IDEALLEDInstance:
             await self._write(packet)
             await self.write_colour_data_type1(effect_id)
 
-        elif self._command_type in ("TYPE2", "TYPE2_APP"):
+        elif self._command_type == "TYPE2":
             packet[COMMAND_BYTES[self._command_type]["effect_offset"]]  = effect_id
             packet[6]  = 0 # reverse
             packet[8]  = self._effect_speed # speed (1-100)
             packet[10] = brightness_pct # 2024-11-16 Was: 100 # This was here before: brightness_pct # 50 # saturation (brightness?)
-            LOGGER.debug(
-                "%s MULT: effect %s, speed %s, brightness %s%%: %s",
-                self._command_type, effect_id, self._effect_speed, brightness_pct,
-                bytearray_to_hex_format(packet),
-            )
             await self._write(packet)
-            if self._is_app_style():
-                await self.write_colour_data_app_style(brightness_pct)
-            else:
-                await self.write_colour_data_type2()
+            await self.write_colour_data_type2()
         
     @retry_bluetooth_connection_error
     async def write_colour_data_type1(self, effect_id: int):
@@ -803,33 +830,64 @@ class IDEALLEDInstance:
             colour_data.append(colour[2])
         await self._write_colour_data(colour_data)
     
+    async def _set_effect_app_style(self, mult_id: int, brightness_pct: int):
+        """MULT and its colour list as the app sends them (#62), TYPE2_APP only.
+
+        Layout from the app (smartlights MutilColorAgreement.sendMutilColor):
+          0A 'MULT' [5] effect 0-9, [6] direction (0 = default), [7] 100,
+          [8] speed 0-100, [9] number of colours, [10] brightness % 5-100.
+        HA's "Effect 01" to "Effect 10" become MULT 0 to 9.  TYPE2 sends 1 to
+        10, and 10 is outside anything the app sends, a likely cause of the
+        strip freezing on some effects.
+
+        The app then waits for MULTOK before writing the colour list.
+        """
+        brightness_pct = max(5, min(100, brightness_pct))
+        packet = COMMAND_BYTES[self._command_type]["effects_bytes"]
+        packet[5] = mult_id
+        packet[6] = 0x00
+        packet[7] = 0x64
+        packet[8] = self._effect_speed
+        packet[9] = len(APP_EFFECT_PALETTE)
+        packet[10] = brightness_pct
+        LOGGER.debug(
+            "TYPE2_APP MULT: effect %s, speed %s, brightness %s%%: %s",
+            mult_id, self._effect_speed, brightness_pct, bytearray_to_hex_format(packet),
+        )
+        ack = self._expect_ack(b"MULTOK")
+        await self._write(packet)
+        await self._wait_ack(b"MULTOK", ack)
+        await self.write_colour_data_app_style(brightness_pct)
+
     async def write_colour_data_app_style(self, brightness_pct: int):
         """The effect colour list as the app writes it (#62), TYPE2_APP only.
 
-        App write: 16 00 7f 00 00 7f 51 00 ... 7f 7f 7f, then zeros to 98 bytes.
-        Differences from write_colour_data_type2:
-          - the length byte counts everything after it, including the 00
-            (7 colours: 0x16, we sent 0x15).  An older capture in
-            bt_snoop/clear/effects_custom.values.clear.txt has 0x13 for 6
-            colours, so n * 3 + 1 holds there too.
-          - the write is zero padded to 98 bytes, if the MTU is big enough.
-          - the app's palette (red, orange, yellow, green, blue, magenta,
-            white), scaled by brightness: 0x7f at 50%.
+        From the app (MutilColorAgreement.getSendData): the colours, scaled by
+        brightness, are split into frames of 96 data bytes (MTU >= 100) or 18.
+        Each frame is [data bytes + 1][frame index][data], zero padded to 98 or
+        20 bytes, written unencrypted.  The device acks MULTREOK for the next
+        frame, MULTCPOK when done, or ERROR.  The capture's 7 colours were one
+        frame: 16 00 7f 00 00 ... then zeros to 98 bytes (TYPE2 sends 15 00 ...,
+        23 bytes, no index).
         """
-        data = bytearray([len(APP_EFFECT_PALETTE) * 3 + 1, 0])
+        data = bytearray()
         for colour in APP_EFFECT_PALETTE:
             data += bytes(int(c * brightness_pct / 100) for c in colour)
-        # The app's 98 byte write fits its MTU; through a proxy the MTU may be
-        # smaller, so pad only as far as one write allows.
         mtu = getattr(self._client, "mtu_size", None) or 23
-        size = min(APP_COLOUR_LIST_SIZE, mtu - 3)
-        if len(data) < size:
-            data += bytes(size - len(data))
-        LOGGER.debug(
-            "TYPE2_APP colour list (%s bytes, MTU %s): %s",
-            len(data), mtu, bytearray_to_hex_format(data),
-        )
-        await self._write_colour_data(data)
+        chunk = APP_FRAME_DATA_LARGE if mtu >= 100 else APP_FRAME_DATA_SMALL
+        frames = [data[i:i + chunk] for i in range(0, len(data), chunk)]
+        for index, part in enumerate(frames):
+            frame = bytearray([len(part) + 1, index]) + part
+            frame += bytes(chunk + 2 - len(frame))
+            last = index == len(frames) - 1
+            ack_name = b"MULTCPOK" if last else b"MULTREOK"
+            ack = self._expect_ack(ack_name)
+            LOGGER.debug(
+                "TYPE2_APP colour frame %s/%s (MTU %s): %s",
+                index + 1, len(frames), mtu, bytearray_to_hex_format(frame),
+            )
+            await self._write_colour_data(frame)
+            await self._wait_ack(ack_name, ack)
 
     @retry_bluetooth_connection_error
     async def write_colour_data(self, effect_id: int):
@@ -1039,6 +1097,14 @@ class IDEALLEDInstance:
         speed = max(1, min(100, speed))
         self._effect_speed = speed
         LOGGER.debug(f"Effect speed set to {speed}")
+        if self._is_app_style():
+            # The app's speed-only command (#62): 06 'SPEED' 0-100
+            packet = bytearray(16)
+            packet[0:6] = b"\x06SPEED"
+            packet[6] = speed
+            LOGGER.debug("TYPE2_APP SPEED: %s", bytearray_to_hex_format(packet))
+            await self._write(packet)
+            return
         # If an effect is currently active, reapply it with the new speed
         if self._effect is not None:
             await self.set_effect(self._effect, self._brightness)
