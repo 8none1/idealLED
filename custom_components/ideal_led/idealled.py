@@ -905,21 +905,33 @@ class IDEALLEDInstance:
         data = bytearray()
         for colour in EFFECT_PALETTE_TYPE2:
             data += bytes(int(c * pct / 100) for c in colour)
-        mtu = getattr(self._client, "mtu_size", None) or 23
+        reported_mtu = getattr(self._client, "mtu_size", None)
+        mtu = reported_mtu or 23
         chunk = TYPE2_FRAME_DATA_LARGE if mtu >= 100 else TYPE2_FRAME_DATA_SMALL
         frames = [data[i:i + chunk] for i in range(0, len(data), chunk)]
         for index, part in enumerate(frames):
             frame = bytearray([len(part) + 1, index]) + part
             frame += bytes(chunk + 2 - len(frame))
-            last = index == len(frames) - 1
-            ack_name = b"MULTCPOK" if last else b"MULTREOK"
-            ack = self._expect_ack(ack_name.decode(), ack_name)
+            # The app sends the next frame on MULTREOK and stops on MULTCPOK,
+            # whichever frame it arrives after.  ISP-ABE09B (TR2309R012-01)
+            # sends MULTCPOK after the first of two 20 byte frames.
+            ack = self._expect_ack(
+                "MULTREOK or MULTCPOK",
+                lambda data: self._is_ack(data, b"MULTREOK") or self._is_ack(data, b"MULTCPOK"),
+            )
+            done = self._expect_ack("MULTCPOK", b"MULTCPOK")
             LOGGER.debug(
-                "%s: colour list frame %s/%s (MTU %s): %s",
-                self.name, index + 1, len(frames), mtu, bytearray_to_hex_format(frame),
+                "%s: colour list frame %s/%s (MTU %s, reported %r): %s",
+                self.name, index + 1, len(frames), mtu, reported_mtu, bytearray_to_hex_format(frame),
             )
             await self._write_colour_data(frame)
             await self._wait_ack(ack)
+            finished = done[2].is_set()
+            if done in self._ack_waiters:
+                self._ack_waiters.remove(done)
+            if finished and index < len(frames) - 1:
+                LOGGER.debug("%s: MULTCPOK after frame %s, not sending the rest, as the app does", self.name, index + 1)
+                break
 
     @retry_bluetooth_connection_error
     async def write_colour_data_type2_legacy(self):
