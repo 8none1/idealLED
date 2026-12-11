@@ -21,7 +21,7 @@ from homeassistant.components.bluetooth import (
 from bluetooth_sensor_state_data import BluetoothData
 from home_assistant_bluetooth import BluetoothServiceInfo
 
-from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, COMMAND_SET_CHOICES
+from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, COMMAND_SET_CHOICES, CONF_PAINT_LED_COUNT
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -245,6 +245,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_SETTLE: user_input[CONF_SETTLE],
                 CONF_GAMMA: user_input[CONF_GAMMA],
                 CONF_COMMAND_SET: user_input.get(CONF_COMMAND_SET, COMMAND_SET_AUTO),
+                CONF_PAINT_LED_COUNT: user_input.get(CONF_PAINT_LED_COUNT, 0),
             })
 
         return self.async_show_form(
@@ -270,6 +271,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             translation_key=CONF_COMMAND_SET,
                         )
                     ),
+                    # Pixel painting: LEDs on a TYPE2 strip, 0 = from the
+                    # light's advert (or 100 when it has none)
+                    vol.Optional(
+                        CONF_PAINT_LED_COUNT, default=options.get(CONF_PAINT_LED_COUNT, 0)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=0, max=400)),
                 }
             ), errors=errors
         )

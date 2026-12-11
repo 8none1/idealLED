@@ -33,4 +33,13 @@ async def async_get_config_entry_diagnostics(
         "advert_suggested_command_type": instance.advert_suggested_command_type,
         "advert_comparison": instance.advert_comparison,
         "options": dict(entry.options),
+        # Pixel painting: what the paint card is told about this light
+        "paint": {
+            "supported": instance.supports_paint,
+            "led_count": instance.paint_led_count,
+            "grid": instance.paint_grid,
+            "painted_leds": len(instance.paint_pixels),
+            "motion": instance.paint_motion.to_dict(),
+            "picture_showing": instance.picture_showing,
+        },
     }

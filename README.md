@@ -36,8 +36,7 @@ If a light is powered on but never shows up as discovered, it may be too far fro
 - Set brightness
 - Effects and effect speed
 - Two-colour styles on TYPE2 lights (see below)
-- Set DIY LED patterns (not supported in Home Assistant, see below)
-- Bulk paint entire strip using collections feature (not in Home Assistant)
+- Pixel painting: paint single LEDs from a dashboard card or an action (beta, see below)
 - Automatic discovery of supported devices in Home Assistant
 
 ### Effects
@@ -60,6 +59,44 @@ TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles
 - **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  The cap came from an early capture of the iDeal LED app's DIY screen, which looked like 5-bit colour but was the app dimming red to 25% of 50% brightness.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
 - If a TYPE2 light that worked before 0.0.14 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
 
+## Pixel painting (beta, 0.0.15)
+
+Paint the LEDs one at a time and keep the picture on the light, like the DIY screen in the app.  There is a dashboard card for people and three actions for automations.
+
+**The card.**  Edit a dashboard, **Add card**, search for **iDeal LED paint**, and pick your light.  Nothing else to install: the integration serves the card itself.  If the card doesn't show up in the list, refresh the browser page (Ctrl+F5 or Cmd+Shift+R).  On a YAML dashboard add it by hand:
+
+```yaml
+type: custom:ideal-led-paint-card
+entity: light.my_curtain
+columns: 10        # optional, strips only: LEDs per row
+serpentine: true   # optional, strips only: every other row right to left, as the app draws
+mirror: false      # optional, trees and matrix lights: flip left and right
+```
+
+Pick a colour and tap or drag across the LEDs.  Tapping an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion setting, an effects tab, and a **Copy automation** button that gives you a ready-made action for the picture on screen.
+
+**Actions.**
+
+- `ideal_led.paint_leds`: one colour on some LEDs, for example `leds: "1-10, 15"` and `rgb_color: [255, 0, 0]`.  `erase: true` turns them off, `replace: true` turns off every LED not listed.
+- `ideal_led.set_paint_pattern`: a whole picture as one line, one colour per LED from LED 1: `"#FF0000*15, #0000FF*45, off*10"`.  `*N` repeats a colour, `off` or `-` is an LED off, and LEDs after the end are turned off.
+- `ideal_led.set_paint_motion`: how the picture moves, and its speed.
+
+The picture is the light's **Picture** effect.  A colour or another effect replaces it on the light, and picking **Picture** from the effect list shows it again.  Home Assistant keeps the picture (the lights can't report it), so it survives a restart.
+
+**What each kind of light does.**
+
+| | Strips, garlands, curtains (TYPE2, `ISP-`) | Trees and matrix lights (TYPE1, `IDL-`, `ULK-`) |
+|---|---|---|
+| How it's sent | one command per LED, about 30 ms each | the whole picture at once, under a second |
+| Layout in the card | a strip, wrapped into rows | a fixed grid: 20 x 20 for trees and the first curtains, 16 x 16 up to 64 x 16 for the newer types |
+| Motions | still, breathe, flash | still, blink, move left, right, up, down |
+| LED count | from the light, or the **Pixel painting: number of LEDs** option | from the light's type |
+| Tested | yes, on an `ISP-` curtain | from the app's code and issue #48's tree; testers wanted |
+
+On a curtain with several strands, every strand shows the same picture, so the card shows one strand.  On the issue #48 tree the picture showed mirrored left to right, so the card mirrors trees; use `mirror` if yours comes out the wrong way round.
+
+If the card shows the wrong number of LEDs on a strip, set **Pixel painting: number of LEDs** in the options.  If the light itself thinks it has more LEDs than it does (issue #57), set the right number in the app's lamp settings first.
+
 ## Testing a development branch
 
 Fixes are sometimes tested on a branch before a release.  HACS only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
@@ -80,11 +117,11 @@ Then restart Home Assistant (reloading the integration isn't enough).  Your exis
 
 - Discovery of current light state
 - On-chip timer functionality
-- DIY per-bulb pictures and animations
+- The app's saved DIY animations (moving pictures made of several frames) and its "collections"
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 
-DIY per-bulb drawing stays out of the integration on purpose.  A Home Assistant light has one colour and an effect list, so per-bulb pictures don't fit it.  DIY behaviour also varies a lot between controllers (bulb counts that don't match the hardware, offsets into the pixel range, bulk uploads that only work some of the time), and it can't be tested across devices.  The integration sticks to the everyday commands the app itself sends.  The protocol notes in [att_protocol.md](att_protocol.md) and [app_protocol.md](app_protocol.md) cover DIY for anyone who wants to experiment in a fork (see #48 and #57).
+Pixel painting (above) covers the app's DIY drawing.  The protocol notes are in [app_protocol.md](app_protocol.md) (section 10) and [att_protocol.md](att_protocol.md).
 
 ## Home Assistant
 
@@ -110,6 +147,7 @@ Open Settings -> Devices & Services -> iDeal LED -> Configure to change:
 - **Settle time**: seconds to wait after connecting before the first command (0 to 10, default 3). Raise this if the light turns itself back on after being switched off.
 - **Colour gamma**: gamma correction for colours, 1 to 3 (default 1, which is off). Try `2.2` if mixed colours look wrong, for example purple looking light blue. It only changes the colour balance, not the brightness.
 - **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces a command set instead of picking one from the advert and firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. **TYPE2 (old packets)** sends TYPE2 exactly as 0.0.13.2 did, for a TYPE2 light that worked before 0.0.14 and doesn't now. While a set is forced, the logs and diagnostics show both the forced set and the one detection picked.
+- **Pixel painting: number of LEDs**: strips, garlands and curtains only.  `0` (the default) uses the count the light reports, or 100 if it reports none.  Set it if the paint card shows more or fewer LEDs than the light has.
 
 ### Colours look off?
 

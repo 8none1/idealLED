@@ -48,8 +48,8 @@ productType comes from the **advert**, not the firmware string
 | 8 | `isReverse` | `!= 0` = reversed |
 | 9 | `isNewDevice` (>=1), `isNewDeviceRhythm` (==2) | feature flags |
 | 10 | `getPid` | pid |
-| 11 | `getVersion25` | |
-| 13..14 | `getLampNum` | LE uint16 pixel count |
+| 11..12 | | LED count, big-endian (when the flag at 9 is set; see section 10) |
+| 13..14 | `getLampNum` | LEDs per segment, big-endian (an earlier note here said little-endian pixel count) |
 
 (AD offset 5 = data index 2 after the company id, matching `ADVERT_DEVICE_TYPE_INDEX`.)
 Quirk: the "TR" match loop returns after checking only the first byte, so anything starting 0x54 matches.
@@ -257,3 +257,55 @@ the last one shorter, and sends the next frame on the ack `06 'EFF' n 'OK'`
 | TYPE2 styles | none | "Style 01"-"Style 10" (SGLS [5]) and the "Second colour" light |
 
 The old TYPE2 packets are still available as the `TYPE2_LEGACY` command set.
+
+## 10. DIY pictures (pixel painting, 0.0.15)
+
+Read from the decompiled app (3.1.7, with the older iDeal LED apps byte-identical for all of this), then checked on hardware where noted. Commands are the usual 16 byte AES blocks to 9600 unless stated.
+
+### 10.1 TYPE2 (smartlights `DrawFragment`, `GraffitiView`, `BleProtocol`)
+
+| command | bytes | notes |
+|---|---|---|
+| DEN | `04 'DEN' 00` | enter drawing mode. **Blanks the light** (ISP-ABE09B). No ack. `DEN 01` has no caller in any app version. |
+| DOOD | `0D 'DOOD' 01 pos_hi pos_lo mode speed R G B light 00 00` | one LED, position 0-based big-endian. Acked `06 'DOODOK'` (the app never reads the ack). |
+| DOOD fill | `0D 'DOOD' 00 cnt_hi cnt_lo mode speed R G B light` | every LED; the position field carries the LED **count** (there is no "all" index). |
+| DSTOP | `05 'DSTOP' n` | leave drawing mode: `01` keeps the drawing, `00` drops it. Length byte says 5 for 6 bytes, as the app sends it. No ack. |
+
+- mode: 2 steady, 1 breathe, 0 flash (checked by eye). speed 1-100; the app sends 100 for steady LEDs.
+- R G B are pre-scaled by the brightness slider (`alpha = slider% * 255`, truncated) and byte 13 repeats the slider value (5-100). Dimming one LED this way leaves the others alone (checked).
+- The app's "empty" cell (ARGB 255,16,16,16) goes out as `00 00 00`. Erase is a DOOD with black.
+- The app throttles touches to one DOOD per 60 ms and waits for nothing. ISP-ABE09B acks every DOOD even 10 ms apart, and an ack-paced paint of 30 LEDs takes 0.9 s.
+- Position 0 is the controller end of every strand; a curtain's strands all show the same positions. Positions at or past the LED count are ignored.
+- The app's canvas is 10 LEDs per row, serpentine, capped at 400 LEDs.
+
+What the light does (ISP-ABE09B, TR2309R012-01, watched by eye):
+
+1. `DEN 00` blanks everything.
+2. DOODs paint; `DSTOP 01` keeps the picture, including across `TURN 00` / `TURN 01`.
+3. A plain colour (`SGLS`) replaces the display, **but the controller keeps its drawing**. A later DOOD, without DEN, brings the old drawing back plus the new LED, and LEDs never painted show the SGLS colour through.
+4. A black DOOD turns its LED off (it does not let the colour through).
+
+So the integration sends `DEN 00`, every LED (black for off), `DSTOP 01` whenever the light may be showing something else, and only the changed LEDs (then `DSTOP 01`) otherwise.
+
+LED count: the advert's data after the company id has a "new device" flag at [6] and, when it is set, the LED count at [8:10] and LEDs per segment at [10:12], both **big-endian** (AD offsets 11-12 and 13-14; this corrects section 0's "13..14 LE pixel count"). ISP-ABE09B: `00 61 10 00 06 01 02 27 00 1e 00 1e 12` = 30 and 30. Without the flag the app assumes 100 (a phone setting). `LAMPN n1_hi n1_lo n2_hi n2_lo` sets LEDs per segment and total (replies `LAMPNOK`, `LAMPNCANNOT`, `LAMPNMAX`); no command reads the count back.
+
+Bulk upload ("collections", not used by the integration): `DOOT n`, wait `DOOTOK`, frames on 960a each acked `DOOTREOK`, `DOOTCP`, wait `DOOTCPOK` (or `ERROR`), then `DTARTCY 01`. The data is 7 byte run-length records `cnt_hi cnt_lo R G B mode speed`, 14 per 100 byte frame, so it needs an MTU of at least 100; the app's small-MTU path splits records and looks broken, and `DOOT n` is computed as `ceil(len / 99)` for 98 byte frames. ESPHome proxies give an MTU of 23, which is why the integration paints LED by LED.
+
+No command reads the picture back.
+
+### 10.2 TYPE1 (ledlight `DiyActivity`, `DiyGalleryActivity`, `DiyAgreement`, `LedView`)
+
+The light is a fixed grid picked by the advert type: 0x0d tree, 0x0e and 0x1c curtains 20 x 20; 0x18 16 x 16; 0x19 32 x 16; 0x1a 48 x 16; 0x1b 64 x 16. The advert LED count is not used for these.
+
+Whole picture (gallery and saved pictures; checked on hardware by the issue #48 reporter):
+
+1. `07 'DATS' 01 len_hi len_lo` -> `DATSOK`.
+2. Frames on 960a, unencrypted: `[n+1][index][n data bytes]`, n = 96 when the MTU is at least 100, else 18, zero padded to 98 or 20 bytes. Each acked `REOK`. `ERROR` ends the upload.
+3. `05 'DATCP'` -> `DATCPOK`.
+4. 50 ms, `05 'MODE' n`, 50 ms, `06 'SPEED' v`, 50 ms, `06 'LIGHT' v`.
+
+Data: G, R, B per LED, column by column (`index = column * rows + row`, row 0 at the top), no gamma or brightness scaling. MODE: 1 static, 2 blink, 3 move left, 4 move right, 5 move up, 6 move down (7 snow is never offered). On the issue #48 tree, left and right came out mirrored seen from the front.
+
+Live drawing (the editor; code only, not used by the integration): `06 'SMVEW' 01` enters drawing (and seems to blank the panel), then one encrypted 16 byte block per cell **on 960b**: `05 row col G R B`, no ack. `SMVEW 00` leaves without saving, `SMVEW 02` then `MODE n` saves.
+
+Animations (`MANY` / `MANCP`, several pictures) are not used by the integration.

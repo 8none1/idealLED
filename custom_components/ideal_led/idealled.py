@@ -31,6 +31,9 @@ from .const import (
     ADVERT_COMPANY_ID,
     ADVERT_DATA_PREFIX,
     ADVERT_DEVICE_TYPE_INDEX,
+    ADVERT_NEW_DEVICE_INDEX,
+    ADVERT_LED_COUNT_INDEX,
+    ADVERT_SEGMENT_LEDS_INDEX,
     ADVERT_TYPE_LOOKUP,
     ADVERT_AT_COMPANY_ID,
     ADVERT_AT_DATA_PREFIX,
@@ -43,6 +46,9 @@ from .const import (
     EFFECTS_TYPE2_LEGACY,
     STYLES_TYPE2,
 )
+
+from .paint import PAINT_EFFECT
+from .paint_device import PaintMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -132,6 +138,17 @@ def parse_advert(manufacturer_data: dict) -> dict:
             info["matched"] = True
             info["format"] = "TR"
             info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+            # The LED count, when the light says it carries one (pixel painting)
+            if (
+                len(data) >= ADVERT_SEGMENT_LEDS_INDEX + 2
+                and data[ADVERT_NEW_DEVICE_INDEX] >= 1
+            ):
+                info["led_count"] = int.from_bytes(
+                    data[ADVERT_LED_COUNT_INDEX:ADVERT_LED_COUNT_INDEX + 2], "big"
+                )
+                info["segment_leds"] = int.from_bytes(
+                    data[ADVERT_SEGMENT_LEDS_INDEX:ADVERT_SEGMENT_LEDS_INDEX + 2], "big"
+                )
             return info
     data = manufacturer_data.get(ADVERT_AT_COMPANY_ID)
     if data is not None and bytes(data).startswith(ADVERT_AT_DATA_PREFIX):
@@ -249,8 +266,8 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
     return cast(WrapFuncType, _async_wrap_retry_bluetooth_connection_error)
 
 
-class IDEALLEDInstance:
-    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO) -> None:
+class IDEALLEDInstance(PaintMixin):
+    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO, paint_led_count: int = 0) -> None:
         # Config entry that owns the device; None for the config flow's instance
         self._entry_id = entry_id
         self.loop = asyncio.get_running_loop()
@@ -305,6 +322,8 @@ class IDEALLEDInstance:
         self._advert: dict | None = None
         self._read_advert()
         self._model = self._detect_model()
+        # Pixel painting (paint_device.py)
+        self._init_paint(paint_led_count)
 
         LOGGER.debug(
             f"Model information for device {self.name} : ModelNo {self._model}. MAC: {self._mac}. Delay: {self._delay}"
@@ -724,6 +743,9 @@ class IDEALLEDInstance:
         effects = list(self._effect_ids())
         if self._command_type == "TYPE2":
             effects += list(STYLES_TYPE2)
+        # "Picture" shows the painted picture again; listed once there is one
+        if self.supports_paint and (self._paint_pixels or self.picture_showing):
+            effects.append(PAINT_EFFECT)
         return effects
 
     @property
@@ -802,6 +824,7 @@ class IDEALLEDInstance:
         self._brightness = brightness
         self._effect = None
         self._color_mode = ColorMode.HS
+        self._paint_mark_stale()
         rgb_color = self._full_rgb(hs_col)
         LOGGER.debug("HS colour %s -> RGB %s (gamma %s), brightness %s", hs_col, rgb_color, self._gamma, brightness)
 
@@ -869,6 +892,12 @@ class IDEALLEDInstance:
         if brightness is NotImplemented or brightness is None:
             brightness = self._brightness if self._brightness is not None else 255
         self._brightness = brightness
+
+        if effect == PAINT_EFFECT and self.supports_paint:
+            # The painted picture (paint_device.py), at this brightness
+            await self.show_picture()
+            return
+        self._paint_mark_stale()
 
         if self.supports_styles and effect in STYLES_TYPE2:
             # A two-colour style: colour 1 is the light's colour, colour 2 the
@@ -1220,6 +1249,8 @@ class IDEALLEDInstance:
         LOGGER.debug(f"Effect speed set to {speed}")
         if self._effect is None:
             return  # stored, and sent with the next effect
+        if self.picture_showing and self._command_type != "TYPE1":
+            return  # a TYPE2 picture has its own speed (the paint motion)
         if self._command_type == "TYPE1":
             # TYPE1 has its own SPEED command, no need to resend the effect
             await self._write_speed_type1(speed)

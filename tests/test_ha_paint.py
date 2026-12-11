@@ -1,0 +1,377 @@
+"""End-to-end tests in a real Home Assistant (pytest-homeassistant-custom-component).
+
+A fake light stands in for Bluetooth: every encrypted write is decrypted and
+recorded, and the light's acks are fed back as the real lights send them.
+Skipped when Home Assistant is not installed.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip("homeassistant")
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant.const import CONF_MAC  # noqa: E402
+from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.setup import async_setup_component  # noqa: E402
+from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+
+from custom_components.ideal_led import idealled  # noqa: E402
+from custom_components.ideal_led.const import DOMAIN  # noqa: E402
+
+MAC = "45:FD:E2:AB:E0:9B"
+# ISP-ABE09B's real advert: TYPE2 (0x10), 30 LEDs
+TYPE2_ADVERT = {0x5254: bytes.fromhex("0061100006010227001e001e12")}
+# The issue #48 tree: TYPE1 (0x0d), 20 x 20
+TYPE1_ADVERT = {0x5254: bytes.fromhex("00610d0032000027")}
+
+
+def _enc(data: bytes) -> bytes:
+    return idealled._aes_ecb_encrypt(idealled.SECRET_ENCRYPTION_KEY, data.ljust(16, b"\0"))
+
+
+def _dec(data: bytes) -> bytes:
+    return idealled._aes_ecb_decrypt(idealled.SECRET_ENCRYPTION_KEY, bytes(data))
+
+
+class FakeLight:
+    """Records writes and answers like the light."""
+
+    def __init__(self, mtu: int = 23, ack_dood: bool = True) -> None:
+        self.mtu = mtu
+        self.ack_dood = ack_dood
+        self.writes: list[tuple[str, bytes]] = []
+        self.instance: idealled.IDEALLEDInstance | None = None
+
+    def names(self) -> list[str]:
+        """The command names written to 9600, e.g. ['DEN', 'DOOD', ...]."""
+        out = []
+        for kind, data in self.writes:
+            if kind == "cmd":
+                name = bytearray()
+                for byte in data[1:]:
+                    if not 0x41 <= byte <= 0x5A:
+                        break
+                    name.append(byte)
+                out.append(name.decode())
+        return out
+
+    def cmd_packets(self, name: bytes) -> list[bytes]:
+        return [d for k, d in self.writes if k == "cmd" and d[1:1 + len(name)] == name]
+
+    def _ack(self, text: bytes) -> None:
+        self.instance._notification_handler(None, _enc(bytes([len(text)]) + text))
+
+    async def write(self, data) -> None:
+        clear = _dec(data)
+        self.writes.append(("cmd", clear))
+        name = clear[1:]
+        if name.startswith(b"DOOD") and self.ack_dood:
+            self._ack(b"DOODOK")
+        elif name.startswith(b"SGLS"):
+            self._ack(b"SGLSOK")
+        elif name.startswith(b"MULT"):
+            self._ack(b"MULTOK")
+        elif name.startswith(b"DATS"):
+            self._ack(b"DATSOK")
+        elif name.startswith(b"DATCP"):
+            self._ack(b"DATCPOK")
+
+    async def write_colour(self, data) -> None:
+        data = bytes(data)
+        self.writes.append(("col", data))
+        if self.instance._ack_waiters and any(
+            label.startswith("REOK") for label, _t, _e in self.instance._ack_waiters
+        ):
+            self._ack(b"REOK")
+        else:
+            self._ack(b"MULTCPOK")
+
+    def clear(self) -> None:
+        self.writes.clear()
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    yield
+
+
+async def _setup(hass: HomeAssistant, advert: dict, fake: FakeLight, options: dict | None = None):
+    """Set up one light with a fake Bluetooth connection."""
+    service_info = SimpleNamespace(manufacturer_data=advert, name="ISP-ABE09B")
+    ble_device = SimpleNamespace(name="ISP-ABE09B", address=MAC)
+
+    async def _connected(self) -> None:
+        fake.instance = self
+        self._client = SimpleNamespace(mtu_size=fake.mtu, is_connected=False)
+
+    patches = [
+        patch.object(idealled.bluetooth, "async_ble_device_from_address", return_value=ble_device),
+        patch.object(idealled.bluetooth, "async_last_service_info", return_value=service_info),
+        patch.object(idealled.IDEALLEDInstance, "_ensure_connected", _connected),
+        patch.object(
+            idealled.IDEALLEDInstance, "_write_while_connected",
+            lambda self, data: fake.write(data),
+        ),
+        patch.object(
+            idealled.IDEALLEDInstance, "_write_colour_while_connected",
+            lambda self, data: fake.write_colour(data),
+        ),
+    ]
+    for p in patches:
+        p.start()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_MAC: MAC, "name": "Curtain", "fw_version": "TR2309R012-01"},
+        options=options or {},
+        unique_id=MAC,
+    )
+    entry.add_to_hass(hass)
+    with patch("homeassistant.components.bluetooth.async_setup", return_value=True), patch(
+        "homeassistant.components.bluetooth.async_setup_entry", return_value=True
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    instance = hass.data[DOMAIN][entry.entry_id]
+    fake.instance = instance
+    return entry, instance, patches
+
+
+def _stop(patches) -> None:
+    for p in patches:
+        p.stop()
+
+
+async def _ws(hass, hass_ws_client, msg: dict, client=None):
+    client = client or await hass_ws_client(hass)
+    await client.send_json_auto_id(msg)
+    return client, await client.receive_json()
+
+
+@pytest.fixture
+def light_entity() -> str:
+    return "light.curtain"
+
+
+async def test_type2_colour_is_unchanged(hass, light_entity):
+    """Existing behaviour: a colour sends the same SGLS as 0.0.14, no paint commands."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert "Picture" not in hass.states.get(light_entity).attributes["effect_list"]
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [0, 100], "brightness": 255},
+            blocking=True,
+        )
+        sgls = fake.cmd_packets(b"SGLS")
+        assert sgls and sgls[-1].hex(" ") == "0f 53 47 4c 53 00 00 64 32 ff 00 00 ff 00 00 64"
+        assert not fake.cmd_packets(b"DOOD") and not fake.cmd_packets(b"DEN")
+    finally:
+        _stop(patches)
+
+
+async def test_type2_paint_via_websocket(hass, hass_ws_client, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        client, msg = await _ws(hass, hass_ws_client, {"type": "ideal_led/paint/subscribe", "entity_id": light_entity})
+        assert msg["success"]
+        event = await client.receive_json()
+        picture = event["event"]
+        assert picture["led_count"] == 30 and picture["grid"] is None
+        assert picture["motions"] == ["still", "breathe", "flash"]
+
+        fake.clear()
+        await client.send_json_auto_id({
+            "type": "ideal_led/paint/update", "entity_id": light_entity,
+            "pixels": [[1, 0, 100, 100], [30, 240, 100, 100]],
+        })
+        # One picture event, then the result
+        while True:
+            msg = await client.receive_json()
+            if msg["type"] == "result":
+                break
+        assert msg["success"], msg
+        names = fake.names()
+        # The light was off: turned on first.  Then blank (DEN), every LED, keep (DSTOP)
+        assert names[0] == "TURN" and names[1] == "DEN" and names[-1] == "DSTOP"
+        dood = fake.cmd_packets(b"DOOD")
+        assert len(dood) == 30
+        assert dood[0][10:13] == bytes([255, 0, 0]) and dood[29][10:13] == bytes([0, 0, 255])
+        assert dood[1][10:13] == bytes(3)
+        state = hass.states.get(light_entity)
+        assert state.attributes["effect"] == "Picture"
+        assert "Picture" in state.attributes["effect_list"]
+
+        # A second change sends only that LED, without DEN
+        fake.clear()
+        await client.send_json_auto_id({
+            "type": "ideal_led/paint/update", "entity_id": light_entity,
+            "pixels": [[5, 120, 100, 100]],
+        })
+        while (msg := await client.receive_json())["type"] != "result":
+            pass
+        assert msg["success"]
+        assert fake.names() == ["DOOD", "DSTOP"]
+        assert fake.cmd_packets(b"DOOD")[0][6:8] == bytes([0, 4])
+
+        # A plain colour, then a paint: blank and repaint everything
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
+        )
+        assert hass.states.get(light_entity).attributes["effect"] is None
+        fake.clear()
+        await client.send_json_auto_id({
+            "type": "ideal_led/paint/update", "entity_id": light_entity, "pixels": [[6, 60, 100, 100]],
+        })
+        while (msg := await client.receive_json())["type"] != "result":
+            pass
+        assert fake.names()[0] == "DEN" and len(fake.cmd_packets(b"DOOD")) == 30
+
+        # Picking the "Picture" effect shows it again, without DEN
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
+        )
+        fake.clear()
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "effect": "Picture"}, blocking=True,
+        )
+        assert fake.names()[0] == "DEN" and len(fake.cmd_packets(b"DOOD")) == 30
+        assert hass.states.get(light_entity).attributes["effect"] == "Picture"
+
+        # Brightness while the picture shows: every LED again, scaled, no DEN
+        fake.clear()
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "brightness": 128}, blocking=True,
+        )
+        assert "DEN" not in fake.names()
+        dood = fake.cmd_packets(b"DOOD")
+        assert len(dood) == 30 and dood[0][10] == 128 and dood[0][13] == 50
+    finally:
+        _stop(patches)
+
+
+async def test_type2_without_dood_acks_falls_back(hass, light_entity):
+    fake = FakeLight(ack_dood=False)
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#FF0000*3"},
+            blocking=True,
+        )
+        assert len(fake.cmd_packets(b"DOOD")) == 30
+    finally:
+        _stop(patches)
+
+
+async def test_services_and_motion(hass, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        await hass.services.async_call(
+            DOMAIN, "paint_leds",
+            {"entity_id": light_entity, "leds": "1-3", "rgb_color": [0, 255, 0]}, blocking=True,
+        )
+        assert instance.paint_pixels.keys() == {1, 2, 3}
+        fake.clear()
+        await hass.services.async_call(
+            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "flash", "speed": 30},
+            blocking=True,
+        )
+        # A new motion goes to every LED (mode and speed are per LED)
+        dood = fake.cmd_packets(b"DOOD")
+        assert len(dood) == 30 and dood[0][8:10] == bytes([0, 30])
+        with pytest.raises(Exception):
+            await hass.services.async_call(
+                DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "move_up"},
+                blocking=True,
+            )
+        with pytest.raises(Exception):
+            await hass.services.async_call(
+                DOMAIN, "paint_leds", {"entity_id": light_entity, "leds": "31", "rgb_color": [1, 2, 3]},
+                blocking=True,
+            )
+    finally:
+        _stop(patches)
+
+
+async def test_led_count_option(hass, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake, options={"paint_led_count": 50})
+    try:
+        assert instance.paint_led_count == 50
+    finally:
+        _stop(patches)
+
+
+async def test_type1_upload(hass, hass_ws_client, light_entity):
+    fake = FakeLight(mtu=247)
+    entry, instance, patches = await _setup(hass, TYPE1_ADVERT, fake)
+    try:
+        assert instance._command_type == "TYPE1"
+        client, msg = await _ws(hass, hass_ws_client, {"type": "ideal_led/paint/subscribe", "entity_id": light_entity})
+        picture = (await client.receive_json())["event"]
+        assert picture["led_count"] == 400
+        assert picture["grid"] == {"columns": 20, "rows": 20, "column_major": True, "mirror": True}
+        fake.clear()
+        await client.send_json_auto_id({
+            "type": "ideal_led/paint/update", "entity_id": light_entity,
+            "pixels": [[1, 0, 100, 100]], "motion": {"name": "move_up", "speed": 70},
+        })
+        while (msg := await client.receive_json())["type"] != "result":
+            pass
+        assert msg["success"], msg
+        cmds = [d for k, d in fake.writes if k == "cmd"]
+        # The light was off: LEDON first
+        assert cmds[0][1:6] == b"LEDON"
+        cmds = cmds[1:]
+        assert cmds[0][:8] == bytes.fromhex("0744415453 0104b0".replace(" ", ""))
+        frames = [d for k, d in fake.writes if k == "col"]
+        assert len(frames) == 13 and frames[0][2:5] == bytes([0, 255, 0])
+        tail = [c[1:6] for c in cmds[1:]]
+        assert tail[0] == b"DATCP"
+        assert cmds[2][1:5] == b"MODE" and cmds[2][5] == 5
+        assert cmds[3][1:6] == b"SPEED" and cmds[3][6] == 70
+        assert cmds[4][1:6] == b"LIGHT"
+        assert hass.states.get(light_entity).attributes["effect"] == "Picture"
+    finally:
+        _stop(patches)
+
+
+async def test_permissions(hass, hass_ws_client, hass_read_only_access_token, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id({
+            "type": "ideal_led/paint/update", "entity_id": light_entity, "pixels": [[1, 0, 100, 100]],
+        })
+        msg = await client.receive_json()
+        assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+        assert not fake.cmd_packets(b"DOOD")
+    finally:
+        _stop(patches)
+
+
+async def test_picture_survives_reload_and_card_is_served(hass, hass_client, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#00FF00*2"},
+            blocking=True,
+        )
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        new_instance = hass.data[DOMAIN][entry.entry_id]
+        assert new_instance is not instance
+        assert set(new_instance.paint_pixels) == {1, 2}
+        client = await hass_client()
+        resp = await client.get("/ideal_led/ideal-led-paint-card.js")
+        assert resp.status == 200
+        assert "ideal-led-paint-card" in await resp.text()
+    finally:
+        _stop(patches)

@@ -13,12 +13,18 @@ from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_HS_COLOR,
     ATTR_EFFECT,
+    ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
 )
 from homeassistant.util.color import match_max_scale
 from homeassistant.helpers import device_registry
+from homeassistant.helpers import entity_platform
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from . import paint, pattern
 
 LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({vol.Required(CONF_MAC): cv.string})
@@ -45,6 +51,110 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
             IDEALLEDSecondColourLight(instance, config_entry.data["name"], config_entry.entry_id)
         )
     async_add_devices(entities)
+
+    # Pixel painting actions (paint.py, paint_device.py).  The paint card uses
+    # the websocket commands in paint_api.py instead.  Documented in README.md.
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(SERVICE_PAINT_LEDS, PAINT_LEDS_FIELDS, _async_paint_leds)
+    platform.async_register_entity_service(
+        SERVICE_SET_PAINT_MOTION, SET_PAINT_MOTION_FIELDS, _async_set_paint_motion
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_PAINT_PATTERN, SET_PAINT_PATTERN_FIELDS, _async_set_paint_pattern
+    )
+
+
+SERVICE_PAINT_LEDS = "paint_leds"
+SERVICE_SET_PAINT_MOTION = "set_paint_motion"
+SERVICE_SET_PAINT_PATTERN = "set_paint_pattern"
+
+PAINT_LEDS_FIELDS = {
+    # Checked against the LED count in the handler (paint.parse_leds)
+    vol.Optional("leds"): vol.Any(int, str, list),
+    vol.Exclusive(ATTR_RGB_COLOR, "colour"): vol.All(
+        cv.ensure_list, vol.Length(min=3, max=3), [cv.byte], vol.Coerce(tuple)
+    ),
+    vol.Exclusive(ATTR_HS_COLOR, "colour"): vol.All(
+        cv.ensure_list,
+        vol.ExactSequence((
+            vol.All(vol.Coerce(float), vol.Range(min=0, max=360)),
+            vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        )),
+        vol.Coerce(tuple),
+    ),
+    vol.Optional(ATTR_BRIGHTNESS, default=255): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+    vol.Optional("erase", default=False): cv.boolean,
+    vol.Optional("replace", default=False): cv.boolean,
+}
+
+SET_PAINT_MOTION_FIELDS = {
+    vol.Optional("motion"): vol.In(paint.ALL_MOTION_NAMES),
+    vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+}
+
+SET_PAINT_PATTERN_FIELDS = {
+    # Checked against the LED count in the handler.  Empty turns every LED off.
+    vol.Required("pattern"): vol.Any(
+        None, vol.All(cv.string, vol.Length(max=pattern.MAX_PATTERN_LENGTH))
+    ),
+}
+
+
+def _paint_instance(entity: LightEntity, service: str) -> IDEALLEDInstance:
+    instance = getattr(entity, "_instance", None)
+    if not isinstance(entity, IDEALLEDLight) or instance is None or not instance.supports_paint:
+        raise ServiceValidationError(f"{entity.entity_id} can't be painted ({service})")
+    if not instance.paint_led_count:
+        raise ServiceValidationError(f"The LED count of {entity.entity_id} is not known")
+    return instance
+
+
+async def _async_paint_leds(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.paint_leds: one colour on chosen LEDs."""
+    instance = _paint_instance(entity, SERVICE_PAINT_LEDS)
+    data = call.data
+    if data["erase"]:
+        colour = None
+    elif ATTR_RGB_COLOR in data:
+        colour = paint.colour_from_rgb(data[ATTR_RGB_COLOR], data[ATTR_BRIGHTNESS])
+    elif ATTR_HS_COLOR in data:
+        colour = paint.colour_from_hs(data[ATTR_HS_COLOR], data[ATTR_BRIGHTNESS])
+    else:
+        raise ServiceValidationError("paint_leds needs rgb_color or hs_color, or erase: true")
+    try:
+        leds = paint.parse_leds(data.get("leds"), instance.paint_led_count)
+    except ValueError as err:
+        raise ServiceValidationError(f"leds: {err}") from err
+    if not await instance.paint_leds({led: colour for led in leds}, replace=data["replace"]):
+        raise HomeAssistantError(f"Painting LEDs on {entity.entity_id} failed")
+    entity.async_write_ha_state()
+
+
+async def _async_set_paint_motion(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.set_paint_motion: how the picture animates."""
+    instance = _paint_instance(entity, SERVICE_SET_PAINT_MOTION)
+    try:
+        motion = instance.updated_paint_motion(
+            {"name": call.data.get("motion"), "speed": call.data.get("speed")}
+        )
+    except ValueError as err:
+        # For example a motion this kind of light does not have
+        raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
+    if not await instance.paint_leds({}, motion=motion):
+        raise HomeAssistantError(f"Setting the paint motion on {entity.entity_id} failed")
+    entity.async_write_ha_state()
+
+
+async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.set_paint_pattern: a whole picture from a pattern string."""
+    instance = _paint_instance(entity, SERVICE_SET_PAINT_PATTERN)
+    try:
+        changes = pattern.parse_pattern(call.data.get("pattern") or "", instance.paint_led_count)
+    except ValueError as err:
+        raise ServiceValidationError(f"pattern: {err}") from err
+    if not await instance.paint_leds(changes, replace=True):
+        raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
+    entity.async_write_ha_state()
 
 
 class IDEALLEDLight(LightEntity):
@@ -149,39 +259,42 @@ class IDEALLEDLight(LightEntity):
         return False
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
-        if not self.is_on:
-            await self._instance.turn_on()
+        # Serialised with pixel painting (paint_device.py), which takes the same lock
+        async with self._instance.command_lock:
+            LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
+            if not self.is_on:
+                await self._instance.turn_on()
                 
-        if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:
-            # Only brightness changed
-            LOGGER.debug(f"Only setting brightness: {kwargs[ATTR_BRIGHTNESS]}")
-            await self._instance.set_brightness(kwargs[ATTR_BRIGHTNESS])
+            if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:
+                # Only brightness changed
+                LOGGER.debug(f"Only setting brightness: {kwargs[ATTR_BRIGHTNESS]}")
+                await self._instance.set_brightness(kwargs[ATTR_BRIGHTNESS])
                
-        # if ATTR_RGB_COLOR in kwargs:
-        #     if kwargs[ATTR_RGB_COLOR] != self.rgb_color:
-        #         self._effect = None
-        #         bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness_pct
-        #         await self._instance.set_rgb_color(kwargs[ATTR_RGB_COLOR], bri)
+            # if ATTR_RGB_COLOR in kwargs:
+            #     if kwargs[ATTR_RGB_COLOR] != self.rgb_color:
+            #         self._effect = None
+            #         bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness_pct
+            #         await self._instance.set_rgb_color(kwargs[ATTR_RGB_COLOR], bri)
         
-        # Always send the colour or effect, even when it matches what HA has
-        # cached.  The light can change without HA knowing (the app, the
-        # controller's own buttons or mic mode), and a same-colour turn_on is
-        # how a user or automation repaints it (issue #57).
-        if ATTR_HS_COLOR in kwargs:
-            self._effect = None
-            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-            LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
-            await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
+            # Always send the colour or effect, even when it matches what HA has
+            # cached.  The light can change without HA knowing (the app, the
+            # controller's own buttons or mic mode), and a same-colour turn_on is
+            # how a user or automation repaints it (issue #57).
+            if ATTR_HS_COLOR in kwargs:
+                self._effect = None
+                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+                LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
+                await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
 
-        if ATTR_EFFECT in kwargs:
-            self._effect = kwargs[ATTR_EFFECT]
-            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-            await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
+            if ATTR_EFFECT in kwargs:
+                self._effect = kwargs[ATTR_EFFECT]
+                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+                await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._instance.turn_off()
+        async with self._instance.command_lock:
+            await self._instance.turn_off()
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
@@ -247,9 +360,11 @@ class IDEALLEDSecondColourLight(LightEntity):
         return self._instance.second_hs_color
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._instance.set_second_colour(kwargs.get(ATTR_HS_COLOR), on=True)
+        async with self._instance.command_lock:
+            await self._instance.set_second_colour(kwargs.get(ATTR_HS_COLOR), on=True)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._instance.set_second_colour(on=False)
+        async with self._instance.command_lock:
+            await self._instance.set_second_colour(on=False)
         self.async_write_ha_state()

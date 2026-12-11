@@ -31,7 +31,10 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "bluetooth"
+    "bluetooth",
+    "frontend",
+    "http",
+    "websocket_api"
   ],
   "documentation": "https://github.com/8none1/idealLED/",
   "iot_class": "local_polling",
@@ -41,6 +44,6 @@
     "bleak>=0.17.0",
     "bluetooth-sensor-state-data>=1.5.0"
   ],
-  "version": "0.0.14b4",
+  "version": "0.0.15b1",
   "integration_type": "device"
 }

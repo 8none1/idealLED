@@ -1,62 +1,132 @@
 {
-    "config": {
-        "step": {
-            "user": {
-                "data": {
-                    "mac": "Bluetooth MAC address",
-                    "name": "Name"
-                },
-                "title": "Pick an iDeal LED light. Make sure light in sight for validation."
-            },
-            "validate": {
-                "data": {
-                    "retry": "Retry validate connection?",
-                    "flicker": "Did the light blink?"
-                },
-                "title": "Validate iDeal LED connection"
-            },
-            "manual": {
-                "data": {
-                    "mac": "Bluetooth MAC address",
-                    "name": "Name"
-                },
-                "title": "Enter bluetooth MAC address"
-            }
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "mac": "Bluetooth MAC address",
+          "name": "Name"
         },
-        "error": {
-            "connect": "Unable to connect to iDeal Led light"
+        "title": "Pick an iDeal LED light. Make sure light in sight for validation."
+      },
+      "validate": {
+        "data": {
+          "retry": "Retry validate connection?",
+          "flicker": "Did the light blink?"
         },
-        "abort": {
-            "cannot_validate": "Unable to validate iDeal Led light",
-            "cannot_connect": "Unable to connect to iDeal Led",
-            "not_supported": "This light uses the iDeal LED app but isn't a type this integration can control (see the README)"
-        }
+        "title": "Validate iDeal LED connection"
+      },
+      "manual": {
+        "data": {
+          "mac": "Bluetooth MAC address",
+          "name": "Name"
+        },
+        "title": "Enter bluetooth MAC address"
+      }
     },
-    "options": {
-        "step": {
-            "user": {
-                "data": {
-                    "reset": "Reset color when led turn on",
-                    "delay": "Disconnect delay (0 equal never disconnect)",
-                    "settle": "Settle time after connecting, in seconds (raise this if the light turns itself back on after an off)",
-                    "gamma": "Colour gamma correction, 1 to 3 (1 = off; try 2.2 if mixed colours such as purple look wrong)",
-                    "command_set": "Command set (leave on Auto unless asked to change it in a GitHub issue)"
-                },
-                "data_description": {
-                    "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.0.14 and does not now. Set back to Auto when you are done."
-                }
-            }
-        }
+    "error": {
+      "connect": "Unable to connect to iDeal Led light"
     },
-    "title": "iDeal Led",
-    "selector": {
-        "command_set": {
-            "options": {
-                "auto": "Auto (recommended)",
-                "TYPE1": "TYPE1",
-                "TYPE2": "TYPE2",
-                "TYPE2_LEGACY": "TYPE2 (old packets, up to 0.0.13.2)"
-            }
-        }
+    "abort": {
+      "cannot_validate": "Unable to validate iDeal Led light",
+      "cannot_connect": "Unable to connect to iDeal Led",
+      "not_supported": "This light uses the iDeal LED app but isn't a type this integration can control (see the README)"
     }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "data": {
+          "reset": "Reset color when led turn on",
+          "delay": "Disconnect delay (0 equal never disconnect)",
+          "settle": "Settle time after connecting, in seconds (raise this if the light turns itself back on after an off)",
+          "gamma": "Colour gamma correction, 1 to 3 (1 = off; try 2.2 if mixed colours such as purple look wrong)",
+          "command_set": "Command set (leave on Auto unless asked to change it in a GitHub issue)",
+          "paint_led_count": "Pixel painting: number of LEDs (0 = automatic)"
+        },
+        "data_description": {
+          "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.0.14 and does not now. Set back to Auto when you are done.",
+          "paint_led_count": "Strips, garlands and curtains only (trees and matrix lights have a fixed grid). Leave on 0 to use the count the light reports, or 100 if it reports none. Set it if the paint card shows more or fewer LEDs than the light has."
+        }
+      }
+    }
+  },
+  "title": "iDeal Led",
+  "selector": {
+    "command_set": {
+      "options": {
+        "auto": "Auto (recommended)",
+        "TYPE1": "TYPE1",
+        "TYPE2": "TYPE2",
+        "TYPE2_LEGACY": "TYPE2 (old packets, up to 0.0.13.2)"
+      }
+    },
+    "paint_motion": {
+      "options": {
+        "still": "No motion",
+        "breathe": "Breathe",
+        "flash": "Flash",
+        "blink": "Blink",
+        "move_left": "Move left",
+        "move_right": "Move right",
+        "move_up": "Move up",
+        "move_down": "Move down"
+      }
+    }
+  },
+  "services": {
+    "paint_leds": {
+      "name": "Paint LEDs",
+      "description": "Paint one colour on some LEDs of the light, keeping the rest of the picture.",
+      "fields": {
+        "leds": {
+          "name": "LEDs",
+          "description": "LED numbers from 1, such as \"1-10, 15\". Empty means every LED."
+        },
+        "rgb_color": {
+          "name": "Colour",
+          "description": "The colour to paint."
+        },
+        "hs_color": {
+          "name": "Hue and saturation",
+          "description": "The colour as [hue, saturation], instead of Colour."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness of the painted LEDs, 0 to 255."
+        },
+        "erase": {
+          "name": "Erase",
+          "description": "Turn the LEDs off instead of painting them."
+        },
+        "replace": {
+          "name": "Replace",
+          "description": "Turn off every LED not in LEDs."
+        }
+      }
+    },
+    "set_paint_motion": {
+      "name": "Set paint motion",
+      "description": "How the painted picture moves.",
+      "fields": {
+        "motion": {
+          "name": "Motion",
+          "description": "Strips and curtains: still, breathe, flash. Trees and matrix lights: still, blink, move_left, move_right, move_up, move_down."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "1 to 100."
+        }
+      }
+    },
+    "set_paint_pattern": {
+      "name": "Set paint pattern",
+      "description": "Paint a whole picture from a pattern, such as one copied from the paint card.",
+      "fields": {
+        "pattern": {
+          "name": "Pattern",
+          "description": "One colour per LED from LED 1: \"#FF0000*15, #0000FF*45, off*10\". LEDs past the end are turned off."
+        }
+      }
+    }
+  }
 }

@@ -11,6 +11,8 @@ DEFAULT_GAMMA = 1.0  # 1.0 = no correction (send the plain HS->RGB value)
 # string.  Only for testing, when asked to in a GitHub issue (#62).  "auto"
 # keeps the normal detection.
 CONF_COMMAND_SET = "command_set"
+# Pixel painting: LED count of a TYPE2 light, 0 = from the advert (or 100)
+CONF_PAINT_LED_COUNT = "paint_led_count"
 COMMAND_SET_AUTO = "auto"
 # TYPE2_LEGACY: the TYPE2 packets as sent up to 0.0.13.2 (5-bit colours, no
 # colour list framing or acks).  Kept as a way back in case the app-accurate
@@ -125,6 +127,12 @@ FIRMWARE_READ_ATTEMPTS = 3
 ADVERT_COMPANY_ID = 0x5254
 ADVERT_DATA_PREFIX = bytes([0x00, 0x61])
 ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
+# Also in the data after the company id (the app's BleConfig, AD offset - 3):
+# [6] "new device" flag (>= 1: the advert carries the LED count),
+# [8:10] LED count, [10:12] LEDs per segment, both big-endian.
+ADVERT_NEW_DEVICE_INDEX = 6
+ADVERT_LED_COUNT_INDEX = 8
+ADVERT_SEGMENT_LEDS_INDEX = 10
 # The app's second advert format (BleConfig.matchProduct2, "AiTURE"): company
 # id 0x05d6, data starting 'AT'.  It has no device type byte; the app drives
 # these lights as smartlights (ConnectDialog forces product type 3), so TYPE2.

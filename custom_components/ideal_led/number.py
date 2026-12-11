@@ -78,7 +78,8 @@ class IDEALLEDSpeedSlider(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set the effect speed."""
         LOGGER.debug(f"Setting effect speed to {int(value)}")
-        await self._instance.set_effect_speed(int(value))
+        async with self._instance.command_lock:
+            await self._instance.set_effect_speed(int(value))
         self.async_write_ha_state()
 
     @callback
