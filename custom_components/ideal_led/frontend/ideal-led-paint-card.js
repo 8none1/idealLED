@@ -298,8 +298,10 @@ class IdealLedPaintCard extends HTMLElement {
   static getStubConfig(hass) {
     // A light of this integration, from the entity registry the frontend holds.
     const entries = Object.values(hass.entities || {});
-    const found = entries.find((e) => e.platform === DOMAIN && e.entity_id.startsWith("light.")
+    // Prefer a light that is online, so the new card has something to show.
+    const lights = entries.filter((e) => e.platform === DOMAIN && e.entity_id.startsWith("light.")
       && hass.states[e.entity_id]);
+    const found = lights.find((e) => hass.states[e.entity_id].state !== "unavailable") || lights[0];
     const entity = found && found.entity_id;
     return { entity: entity || "" };
   }
@@ -702,7 +704,8 @@ class IdealLedPaintCard extends HTMLElement {
         [hidden] { display: none !important; }
         ha-card { padding: 12px 16px 16px; container-type: inline-size; }
         .header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-        .title { font-size: 1.25em; }
+        .title { font-size: 1.25em; cursor: pointer; }
+        .title:hover { text-decoration: underline; }
         .status { font-size: 0.85em; color: var(--secondary-text-color); text-align: right; }
         .status.error { color: var(--error-color, #db4437); }
         .message { padding: 16px 0; color: var(--secondary-text-color); }
@@ -756,7 +759,8 @@ class IdealLedPaintCard extends HTMLElement {
         .help { margin-top: 10px; font-size: 0.8em; color: var(--secondary-text-color); }
         @container (max-width: 480px) {
           ha-card { padding: 10px 10px 12px; }
-          .toolbar button { padding: 6px 10px; }
+          .toolbar { gap: 5px; }
+          .toolbar button { padding: 6px 8px; }
           .toolbar button span { display: none; }
           .tabs button { padding: 4px 6px; }
           .motion label.choice { grid-template-columns: 1fr auto; }
@@ -830,6 +834,14 @@ class IdealLedPaintCard extends HTMLElement {
     this._canvas.addEventListener("pointerup", () => this._onPointerUp());
     this._canvas.addEventListener("pointercancel", () => this._onPointerUp());
     this._canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // The title opens the light's own dialog (colour, brightness, effects),
+    // like the name on a tile card.
+    this._root.querySelector(".title").addEventListener("click", () => {
+      if (!this._config || !this._config.entity) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", {
+        detail: { entityId: this._config.entity }, bubbles: true, composed: true,
+      }));
+    });
     for (const button of this._root.querySelectorAll("[data-tool]")) {
       button.addEventListener("click", () => this._setTool(button.dataset.tool));
     }
@@ -1174,5 +1186,6 @@ if (!customElements.get(CARD_TYPE)) {
     type: CARD_TYPE,
     name: "iDeal LED paint",
     description: "Paint the LEDs of a light one by one.",
+    documentationURL: "https://github.com/8none1/idealLED#pixel-painting-beta-0015",
   });
 }

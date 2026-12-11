@@ -63,19 +63,65 @@ TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles
 
 Paint the LEDs one at a time and keep the picture on the light, like the DIY screen in the app.  There is a dashboard card for people and three actions for automations.
 
-**The card.**  Edit a dashboard, **Add card**, search for **iDeal LED paint**, and pick your light.  Nothing else to install: the integration serves the card itself.  If the card doesn't show up in the list, refresh the browser page (Ctrl+F5 or Cmd+Shift+R).  On a YAML dashboard add it by hand:
+<img src="docs/images/paint-demo.gif" width="340" alt="Painting a curtain with the iDeal LED paint card">
+
+### The paint card
+
+**Adding the card**
+
+1. Open a dashboard, click the pencil (top right) to edit it, then click **Add card**.
+2. Pick the **By card** tab and search for **iDeal LED paint**.
+3. Click the card.  It comes set up for one of your iDeal lights; change `entity` if you have more than one.
+4. Click **Save**.
+
+<img src="docs/images/paint-add-card.png" width="600" alt="The iDeal LED paint card in the Add card dialog">
+
+Nothing else to install: the integration serves the card itself.  If the card isn't in the list, refresh the browser page (Ctrl+F5, or Cmd+Shift+R on a Mac).  On a YAML dashboard, add it by hand:
 
 ```yaml
 type: custom:ideal-led-paint-card
 entity: light.my_curtain
+title: Curtain     # optional, the light's name if left out
 columns: 10        # optional, strips only: LEDs per row
 serpentine: true   # optional, strips only: every other row right to left, as the app draws
 mirror: false      # optional, trees and matrix lights: flip left and right
 ```
 
-Pick a colour and click (or tap) or drag across the LEDs.  Clicking an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion and speed settings, and a **Copy automation** button that gives you a ready-made action for the picture on screen.  Effects are not on the card: pick one from the light's own controls.  While an effect plays, the card header names it, and painting or **Send all** brings the picture back.
+**Painting**
 
-On strips, garlands and curtains every LED has its own motion.  Pick the **Pixel effect** tool (or open the **Motion** tab) and click a lit LED to cycle it through still, breathe and flash; a small badge on the LED shows its motion.  Painting a new colour keeps the LED's motion.  The speed applies to every moving LED.  Trees and matrix lights have one motion for the whole picture, picked on the motion tab.
+<img src="docs/images/paint-card.png" width="331" alt="The paint card with a striped picture">
+
+Pick a colour on the **Colour** tab (a preset, one already in the picture, or the hue, saturation and brightness sliders), then click or drag across the LEDs.  Every stroke goes to the light as soon as you make it.  The buttons along the top, from the left:
+
+| Button | What it does |
+|---|---|
+| Brush | Paints with the brush colour.  Clicking an LED that already has the brush colour turns it off. |
+| Pixel effect | Strips and curtains only: click a lit LED to change its motion (see below). |
+| Eraser | Turns LEDs off.  The right mouse button erases with any tool. |
+| Picker | Click an LED to take its colour for the brush. |
+| Fill | Paints every LED with the brush colour. |
+| Clear | Turns every LED off (it asks first). |
+| Send all | Sends the whole picture again, for when the light and Home Assistant disagree, for example after the light lost power. |
+
+The header shows how many LEDs are lit and how many are moving.  Click the light's name in the header to open its usual dialog: on, off, brightness, colour and effects.  Effects aren't on the card.  While one plays, the header names it, and painting or **Send all** brings the picture back.
+
+**Pixel effects (strips, garlands and curtains)**
+
+<img src="docs/images/paint-pixel-effect.png" width="331" alt="The Pixel effect tool with breathe and flash marks on some LEDs">
+
+Every LED can have its own motion.  Pick the **Pixel effect** tool (the second button) and click a lit LED: each click moves it on to the next motion, still, then breathe, then flash, then back to still.  Drag across several LEDs to move them all on by one.  A small mark on the LED shows its motion, and the line above the LEDs says which mark is which.  Painting a new colour over an LED keeps its motion; turning it off drops the motion.
+
+**Motion tab**
+
+<img src="docs/images/paint-motion-tab.png" width="331" alt="The Motion tab with the speed slider and the shift buttons">
+
+**Speed** sets how fast the moving LEDs breathe or flash; it applies to all of them.  **Shift picture** moves the whole picture one LED along.  On strips and curtains, opening this tab also picks the Pixel effect tool.  Trees and matrix lights have one motion for the whole picture instead (still, blink, or moving left, right, up or down), picked here.
+
+**Pattern tab**
+
+<img src="docs/images/paint-pattern-tab.png" width="331" alt="The Pattern tab with the picture as text and a ready-made automation">
+
+The picture as one line of text, which you can copy, paste back later, or share.  **Copy automation** gives you a ready-made action that paints this picture, to use in an automation or a script.  The format is under `ideal_led.set_paint_pattern` below.
 
 **Actions.**
 
