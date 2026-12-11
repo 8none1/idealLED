@@ -2,46 +2,178 @@
 
 ![image](https://github.com/8none1/idealLED/assets/6552931/c5fcd8fc-440a-48dd-abe4-d6fdd2e4a422)
 
+> **New for Christmas: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the beta [v0.0.15b1](https://github.com/8none1/idealLED/releases/tag/v0.0.15b1), together with everything this page says is new in 0.0.14 or 0.0.15.  The stable release is still [v0.0.13.2](https://github.com/8none1/idealLED/releases/tag/v0.0.13.2).  To try the beta: in HACS, open iDeal LED, choose **Redownload**, turn on **Show beta versions**, pick `v0.0.15b1` and restart Home Assistant.  See [Pixel painting](#pixel-painting-beta-0015) below.
+
 ## Supported Models
 
-Devices are coming on to the market which report as IDL or ISP lights but which use a different protocol.  Support for these lights can be added by a sample of the lights will be needed OR the gathering of `btsnoop` debug logs from an Android device.  If you are willing to help gather the data and test the new code, please log an issue.
+Lights controlled by the **ideal LED+** app, or the older **iDeal LED** app, that use the TYPE1 or TYPE2 command set: Christmas trees, curtains, strips and garlands (see the table below).
 
-### Firmware versions and command types
+The app also controls some other lights: going by the names in the app's code, ice bars, railings, RGB lights, "AB" lights and a 25 lamp strip.  We know these exist, but we don't know how to talk to them yet (they use different commands, and some a different encryption), so they aren't supported and discovery ignores them.  If you have one and would like it supported, please log an issue; a `btsnoop` capture from an Android phone running the app is the most useful thing to include.
 
-The integration reads a firmware string from the controller (for example `TR2407R004-01`) and uses it to pick the command set (TYPE1 or TYPE2).  The model part of the string (here `R004-01`) is not always enough on its own, because different manufacturing batches can report the same model but speak a different protocol.  For example, `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.
+### How the command set is picked
 
-Lights are discovered automatically when their Bluetooth name starts with `ISP-`, `IDL-` or `ULK-`.  Some controllers (for example some `IDL-` and `ISP-` lights) do not expose the firmware string at the usual location.  The integration looks for it in a few places and, if it cannot find it, falls back to TYPE2.  If the read failed because of a weak Bluetooth link (the device page shows `unknown` as the firmware), the integration reads the firmware again the next time the light connects and switches to the right command set by itself.  If your light does not respond to commands, enable debug logging (see below) and check the `Command type` line.  If it looks wrong, please log an issue with the firmware string from the logs.  To try the other command set without waiting for a fix, use the **Command set** option (see Options below).
+These lights speak one of two command sets.  TYPE1 (`LEDON`, `COLO`, `LIGHT`, `SPEED`, `EFF`) is used by the Christmas trees and curtains.  TYPE2 (`TURN`, `SGLS`, `MULT`) is used by the strips, garlands and the `ISP-` curtains.  The official app has both, and [app_protocol.md](app_protocol.md) documents them from the app's code.
 
-The integration also reads a device type byte from the controller's Bluetooth advert (the same place the official app looks) and shows it as the hardware version on the device page, for example `Advert type 0x0d`.  For now this is for information only and does not change which command set is used.  The integration also logs an `Advert check` line saying whether a choice based on the advert would have agreed with the choice made from the firmware string.  If you log an issue, please include it: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
+There are two official apps, and they send the same commands.  The original **iDeal LED** app (`com.tech.idealled`, no longer on Google Play) was renamed to **ideal LED+** (`com.winkison.ledlight`).  The code was decompiled from both (iDeal LED 2.6.6 and 3.0.4, ideal LED+ 3.1.7), and every colour, brightness, effect, speed and on/off command is the same in all three, so lights set up with either app work the same way here.  The only difference found: iDeal LED 2.6.6 (2023) treated an unknown advert type as TYPE1, where the later versions use TYPE2.  The integration doesn't rely on that default (see below).
 
-If a light is powered on but never shows up as discovered, it may be too far from your Bluetooth adapter or proxy.  At a weak signal the light's advert often arrives without its name, so it cannot be matched.  Move the light closer to the adapter or proxy for setup.
+From 0.0.14 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
+
+| Advert type | Command set | Seen on |
+|---|---|---|
+| `0x0d`, `0x0e`, `0x18` to `0x1c` | TYPE1 | Christmas tree (#48), `ULK-` curtain (#51) |
+| `0x10`, `0x11` | TYPE2 | `ISP-` strips, garland and curtain (#57, #62) |
+
+Other advert types (`0x0f`, `0x12` to `0x17`) are the unsupported lights mentioned above.
+
+If the advert type is missing or not in the table, the integration falls back to the firmware string (for example `TR2407R004-01`), as it did before 0.0.14.  The model part of the string (here `R004-01`) is not always enough on its own, because different batches can report the same model but speak a different protocol: `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.  If neither tells it anything, it uses TYPE2, which is also the app's default.
+
+Lights are discovered automatically the way the app finds them: by the manufacturer data in their Bluetooth advert (company `0x5254` with data starting `00 61`, or company `0x05d6` with data starting `AT`), as well as by a Bluetooth name starting `ISP-`, `IDL-` or `ULK-`.  The app never looks at the name, so lights with other names, and lights whose advert arrives without a name at weak signal, are found too.  Discovery ignores the unsupported lights listed above (advert types `0x0f` and `0x12` to `0x17`).  It also ignores an unknown advert type unless the name starts with one of the three prefixes above.  Some controllers do not expose the firmware string at the usual location.  The integration looks for it in a few places, and if the read failed because of a weak Bluetooth link (the device page shows `unknown` as the firmware), it reads the firmware again the next time the light connects.  The log has an `Advert check` line saying what the advert and the firmware string each pick.  If they disagree, the advert wins and a warning asks you to report it, because that is something we haven't seen yet.  If your light does not respond to commands, use the **Command set** option to try the other set (see Options below) and log an issue with your diagnostics: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
+
+If a light is powered on but never shows up as discovered, it may be too far from your Bluetooth adapter or proxy.  Move the light closer to the adapter or proxy for setup.  A light discovered without its name shows up under its Bluetooth address; you can rename it afterwards.
 
 ## Supported Features
 
 - On / Off
 - Set RGB colour of entire strip
-- Set DIY LED patterns (not supported in Home Assistant, see below)
 - Set brightness
-- Set effect & effect speed (see the TYPE1 note below)
-- Bulk paint entire strip using collections feature
+- Effects and effect speed
+- Two-colour styles on TYPE2 lights (see below)
+- Pixel painting: paint single LEDs from a dashboard card or an action (beta, see below)
 - Automatic discovery of supported devices in Home Assistant
 
-### Known issues with TYPE1 lights
+### Effects
 
-- The effect speed slider currently only works on TYPE2 lights.  On TYPE1 lights it has no effect.
-- Choosing an effect on a TYPE1 light also sets the controller's brightness to a low level, so effects can look dim.
+TYPE1 lights have the 11 effects the app offers: **Effect 01** to **Effect 08**, **Effect 10**, **Effect 11** and **Effect 12**.  The number is the effect number the light takes.  Before 0.0.14 the list was 01 to 10, so **Effect 09** sent the one effect number the app never uses, and 11 and 12 were missing.
 
-Both are being looked at (see #48).
+TYPE2 lights have 10 effects, **Effect 01** to **Effect 10**.  Effects 01 to 09 are the same as before 0.0.14.  **Effect 10** used to send an effect number the app never uses, which could freeze some strips (#62), and now sends the one effect HA never sent before.
+
+The effect colours are the app's default palette.  The effect speed slider works on both types.
+
+### Two-colour styles (TYPE2)
+
+TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles.  Every style takes two colours: the first is the light's colour, the second comes from a second light entity called **Second colour**, which is only available while a style is showing (white until you change it, black when you turn it off).  The app doesn't name its styles, so try them to see what each one does.  While a style is showing, changing the main light's colour changes the style's first colour and the style keeps running, as on the app's style screen.  To go back to a plain colour, pick **off** in the effect list.
+
+### Changes to the commands in 0.0.14
+
+0.0.14 sends the same bytes as the app, read from the app's own code ([app_protocol.md](app_protocol.md)).  What you might notice:
+
+- **TYPE1**: colours go out at full strength with brightness as its own `LIGHT` command, effects follow the brightness slider (they used to be fixed at 12%), and the speed slider works.  The app's effect data is sent one frame at a time, waiting for the light's reply, which may fix effects that looked the same as each other (#51).
+- **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  The cap came from an early capture of the iDeal LED app's DIY screen, which looked like 5-bit colour but was the app dimming red to 25% of 50% brightness.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
+- If a TYPE2 light that worked before 0.0.14 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
+
+## Pixel painting (beta, 0.0.15)
+
+Paint the LEDs one at a time and keep the picture on the light, like the DIY screen in the app.  There is a dashboard card for people and three actions for automations.
+
+<img src="docs/images/paint-demo.gif" width="340" alt="Painting a curtain with the iDeal LED paint card">
+
+The paint card started life in the sister integration [LEDnetWF BLE](https://github.com/8none1/lednetwf_ble), where [iceludek](https://github.com/iceludek) (Wojciech Górecki) built per-LED painting and the card in [lednetwf_ble#173](https://github.com/8none1/lednetwf_ble/pull/173).  This card is a port of that work.  Thank you!
+
+### The paint card
+
+**Adding the card**
+
+1. Open a dashboard, click the pencil (top right) to edit it, then click **Add card**.
+2. Pick the **By card** tab and search for **iDeal LED paint**.
+3. Click the card.  It comes set up for one of your iDeal lights; change `entity` if you have more than one.
+4. Click **Save**.
+
+<img src="docs/images/paint-add-card.png" width="600" alt="The iDeal LED paint card in the Add card dialog">
+
+Nothing else to install: the integration serves the card itself.  If the card isn't in the list, refresh the browser page (Ctrl+F5, or Cmd+Shift+R on a Mac).  On a YAML dashboard, add it by hand:
+
+```yaml
+type: custom:ideal-led-paint-card
+entity: light.my_curtain
+title: Curtain     # optional, the light's name if left out
+columns: 10        # optional, strips only: LEDs per row
+serpentine: true   # optional, strips only: every other row right to left, as the app draws
+mirror: false      # optional, trees and matrix lights: flip left and right
+```
+
+**Painting**
+
+<img src="docs/images/paint-card.png" width="331" alt="The paint card with a striped picture">
+
+Pick a colour on the **Colour** tab (a preset, one already in the picture, or the hue, saturation and brightness sliders), then click or drag across the LEDs.  Every stroke goes to the light as soon as you make it.  The buttons along the top, from the left:
+
+| Button | What it does |
+|---|---|
+| Brush | Paints with the brush colour.  Clicking an LED that already has the brush colour turns it off. |
+| Pixel effect | Strips and curtains only: click a lit LED to change its motion (see below). |
+| Eraser | Turns LEDs off.  The right mouse button erases with any tool. |
+| Picker | Click an LED to take its colour for the brush. |
+| Fill | Paints every LED with the brush colour. |
+| Clear | Turns every LED off (it asks first). |
+| Send all | Sends the whole picture again, for when the light and Home Assistant disagree, for example after the light lost power. |
+
+The header shows how many LEDs are lit and how many are moving.  Click the light's name in the header (it has a small arrow) to open Home Assistant's own dialog for the light: on, off, brightness, colour, effects and history, with a link on to the device page.  The card only paints; everything else stays where Home Assistant already puts it.  Effects aren't on the card.  While one plays, the header names it, and painting or **Send all** brings the picture back.
+
+**Pixel effects (strips, garlands and curtains)**
+
+<img src="docs/images/paint-pixel-effect.png" width="331" alt="The Pixel effect tool with breathe and flash marks on some LEDs">
+
+Every LED can have its own motion.  Pick the **Pixel effect** tool (the second button) and click a lit LED: each click moves it on to the next motion, still, then breathe, then flash, then back to still.  Drag across several LEDs to move them all on by one.  A small mark on the LED shows its motion, and the line above the LEDs says which mark is which.  Painting a new colour over an LED keeps its motion; turning it off drops the motion.
+
+**Motion tab**
+
+<img src="docs/images/paint-motion-tab.png" width="331" alt="The Motion tab with the speed slider and the shift buttons">
+
+**Speed** sets how fast the moving LEDs breathe or flash; it applies to all of them.  **Shift picture** moves the whole picture one LED along.  On strips and curtains, opening this tab also picks the Pixel effect tool.  Trees and matrix lights have one motion for the whole picture instead (still, blink, or moving left, right, up or down), picked here.
+
+**Pattern tab**
+
+<img src="docs/images/paint-pattern-tab.png" width="331" alt="The Pattern tab with the picture as text and a ready-made automation">
+
+The picture as one line of text, which you can copy, paste back later, or share.  **Copy automation** gives you a ready-made action that paints this picture, to use in an automation or a script.  The format is under `ideal_led.set_paint_pattern` below.
+
+**Actions.**
+
+- `ideal_led.paint_leds`: one colour on some LEDs, for example `leds: "1-10, 15"` and `rgb_color: [255, 0, 0]`.  `erase: true` turns them off, `replace: true` turns off every LED not listed.  On strips and curtains `motion: flash` (or `breathe`, `still`) sets those LEDs' motion.
+- `ideal_led.set_paint_pattern`: a whole picture as one line, one colour per LED from LED 1: `"#FF0000*15, #0000FF*45, off*10"`.  `*N` repeats a colour, `off` or `-` is an LED off, and LEDs after the end are turned off.  On strips and curtains a colour can carry a motion: `"#FF0000:flash*5, #FFFFFF:breathe*5"`.
+- `ideal_led.set_paint_motion`: the speed, and a motion for the whole picture (on strips and curtains every lit LED takes it).
+
+The picture is the light's **Picture** effect.  A colour or another effect replaces it on the light, and picking **Picture** from the effect list shows it again.  Home Assistant keeps the picture (the lights can't report it), so it survives a restart.
+
+**What each kind of light does.**
+
+| | Strips, garlands, curtains (TYPE2, `ISP-`) | Trees and matrix lights (TYPE1, `IDL-`, `ULK-`) |
+|---|---|---|
+| How it's sent | a whole picture in one upload; a few changed LEDs one command each | the whole picture at once, under a second |
+| Layout in the card | a strip, wrapped into rows | a fixed grid: 20 x 20 for trees and the first curtains, 16 x 16 up to 64 x 16 for the newer types |
+| Motions | still, breathe, flash, for each LED | still, blink, move left, right, up, down, for the whole picture |
+| LED count | from the light, or the **Pixel painting: number of LEDs** option | from the light's type |
+| Tested | yes, on an `ISP-` curtain | from the app's code and issue #48's tree; testers wanted |
+
+On a curtain with several strands, every strand shows the same picture, so the card shows one strand.  On the issue #48 tree the picture showed mirrored left to right, so the card mirrors trees; use `mirror` if yours comes out the wrong way round.
+
+If the card shows the wrong number of LEDs on a strip, set **Pixel painting: number of LEDs** in the options.  If the light itself thinks it has more LEDs than it does (issue #57), set the right number in the app's lamp settings first.
+
+## Testing a development branch
+
+Fixes are sometimes tested on a branch before a release.  HACS only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
+
+```sh
+cd /config
+cp -r custom_components/ideal_led ideal_led-backup
+wget -O /tmp/idealled.zip https://github.com/8none1/idealLED/archive/refs/heads/BRANCH.zip
+unzip -o /tmp/idealled.zip -d /tmp/idealled
+rm -rf custom_components/ideal_led
+cp -r /tmp/idealled/idealLED-BRANCH/custom_components/ideal_led custom_components/
+grep version custom_components/ideal_led/manifest.json
+```
+
+Then restart Home Assistant (reloading the integration isn't enough).  Your existing devices carry over.  To go back, use Redownload in HACS and pick the release you want, or copy `ideal_led-backup` back into `custom_components/ideal_led` and restart.
 
 ## Not supported
 
 - Discovery of current light state
 - On-chip timer functionality
-- DIY per-bulb pictures and animations
+- The app's saved DIY animations (moving pictures made of several frames) and its "collections"
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 
-DIY per-bulb drawing stays out of the integration on purpose.  A Home Assistant light has one colour and an effect list, so per-bulb pictures don't fit it.  DIY behaviour also varies a lot between controllers (bulb counts that don't match the hardware, offsets into the pixel range, bulk uploads that only work some of the time), and it can't be tested across devices.  The integration sticks to the everyday commands the app itself sends.  The protocol notes in [att_protocol.md](att_protocol.md) cover DIY for anyone who wants to experiment in a fork (see #48 and #57).
+Pixel painting (above) covers the app's DIY drawing.  The protocol notes are in [app_protocol.md](app_protocol.md) (section 10) and [att_protocol.md](att_protocol.md).
 
 ## Home Assistant
 
@@ -59,6 +191,8 @@ Add this repo to HACS as a custom repo. Click through:
 - Restart Home Assistant
 - iDeal LED devices should start to appear in your Integrations page
 
+To install a beta, such as v0.0.15b1 with pixel painting, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
+
 ### Options
 
 Open Settings -> Devices & Services -> iDeal LED -> Configure to change:
@@ -66,7 +200,8 @@ Open Settings -> Devices & Services -> iDeal LED -> Configure to change:
 - **Disconnect delay**: seconds of inactivity before the integration drops the Bluetooth connection. `0` means never disconnect.
 - **Settle time**: seconds to wait after connecting before the first command (0 to 10, default 3). Raise this if the light turns itself back on after being switched off.
 - **Colour gamma**: gamma correction for colours, 1 to 3 (default 1, which is off). Try `2.2` if mixed colours look wrong, for example purple looking light blue. It only changes the colour balance, not the brightness.
-- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces the TYPE1 or TYPE2 command set instead of picking one from the firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. While it is forced, the logs and diagnostics show both the forced set and the one detection picked. If forcing a set fixes your light, please log an issue with your firmware string so it can be added to the lookup table.
+- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces a command set instead of picking one from the advert and firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. **TYPE2 (old packets)** sends TYPE2 exactly as 0.0.13.2 did, for a TYPE2 light that worked before 0.0.14 and doesn't now. While a set is forced, the logs and diagnostics show both the forced set and the one detection picked.
+- **Pixel painting: number of LEDs**: strips, garlands and curtains only.  `0` (the default) uses the count the light reports, or 100 if it reports none.  Set it if the paint card shows more or fewer LEDs than the light has.
 
 ### Colours look off?
 
@@ -205,6 +340,11 @@ logger:
 ```
 
 > **Note:** Enabling `bleak` debug logging can produce a large volume of logs. Only enable it when specifically troubleshooting Bluetooth connectivity issues.
+
+## Thanks
+
+- [iceludek](https://github.com/iceludek) (Wojciech Górecki), whose paint card for [LEDnetWF BLE](https://github.com/8none1/lednetwf_ble/pull/173) is the basis of the pixel painting card here.
+- Everyone who has sent logs, captures and test results in the issues.
 
 ## Other projects that might be of interest
 
