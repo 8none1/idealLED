@@ -56,6 +56,7 @@ const STRINGS = {
     waiting: "Waiting for the LED count from the light…", unavailable: "The light is unavailable.",
     confirm_clear: "Turn every LED off?",
     help: "Click or drag to paint. Clicking an LED that already has the brush colour turns it off. Right mouse button: eraser.",
+    open_settings: "Light settings, effects and history", open_help: "Click the light's name for its settings, effects and history.",
     colour: "Colour", motion: "Motion", direction: "Direction", density: "Density", speed: "Speed", shift: "Shift picture",
     effect_on: "Effect: {effect}",
     pattern: "Pattern", pattern_current: "This picture as a pattern", copy_pattern: "Copy pattern", copied: "Copied",
@@ -78,6 +79,7 @@ const STRINGS = {
     waiting: "Czekam na liczbę diod z lampy…", unavailable: "Lampa jest niedostępna.",
     confirm_clear: "Zgasić wszystkie diody?",
     help: "Kliknij lub przeciągnij, aby malować. Kliknięcie diody w kolorze pędzla gasi ją. Prawy przycisk myszy: gumka.",
+    open_settings: "Ustawienia lampy, efekty i historia", open_help: "Kliknij nazwę lampy, aby otworzyć jej ustawienia, efekty i historię.",
     colour: "Kolor", motion: "Ruch", direction: "Kierunek", density: "Gęstość", speed: "Prędkość", shift: "Przesuń rysunek",
     effect_on: "Efekt: {effect}",
     pattern: "Wzór", pattern_current: "Ten rysunek jako wzór", copy_pattern: "Kopiuj wzór", copied: "Skopiowano",
@@ -100,6 +102,7 @@ const STRINGS = {
     waiting: "Warte auf die LED-Anzahl der Leuchte…", unavailable: "Die Leuchte ist nicht verfügbar.",
     confirm_clear: "Alle LEDs ausschalten?",
     help: "Zum Malen klicken oder ziehen. Klicken auf eine LED, die schon die Pinselfarbe hat, schaltet die LED aus. Rechte Maustaste: Radierer.",
+    open_settings: "Einstellungen, Effekte und Verlauf der Leuchte", open_help: "Auf den Namen der Leuchte klicken für Einstellungen, Effekte und Verlauf.",
     colour: "Farbe", motion: "Bewegung", direction: "Richtung", density: "Dichte", speed: "Geschwindigkeit", shift: "Bild verschieben",
     effect_on: "Effekt: {effect}",
     pattern: "Muster", pattern_current: "Dieses Bild als Muster", copy_pattern: "Muster kopieren", copied: "Kopiert",
@@ -122,6 +125,7 @@ const STRINGS = {
     waiting: "Esperando el número de LEDs de la luz…", unavailable: "La luz no está disponible.",
     confirm_clear: "¿Apagar todos los LEDs?",
     help: "Haz clic o arrastra para pintar. Hacer clic en un LED que ya tiene el color del pincel lo apaga. Botón derecho del ratón: borrador.",
+    open_settings: "Ajustes, efectos e historial de la luz", open_help: "Haz clic en el nombre de la luz para ver sus ajustes, efectos e historial.",
     colour: "Color", motion: "Movimiento", direction: "Dirección", density: "Densidad", speed: "Velocidad", shift: "Desplazar dibujo",
     effect_on: "Efecto: {effect}",
     pattern: "Patrón", pattern_current: "Este dibujo como patrón", copy_pattern: "Copiar patrón", copied: "Copiado",
@@ -144,6 +148,7 @@ const STRINGS = {
     waiting: "En attente du nombre de LEDs de la lumière…", unavailable: "La lumière est indisponible.",
     confirm_clear: "Éteindre toutes les LEDs ?",
     help: "Cliquez ou glissez pour peindre. Cliquer sur une LED qui a déjà la couleur du pinceau l'éteint. Bouton droit de la souris : gomme.",
+    open_settings: "Réglages, effets et historique de la lumière", open_help: "Cliquez sur le nom de la lumière pour ses réglages, effets et historique.",
     colour: "Couleur", motion: "Mouvement", direction: "Sens", density: "Densité", speed: "Vitesse", shift: "Décaler le dessin",
     effect_on: "Effet : {effect}",
     pattern: "Motif", pattern_current: "Ce dessin sous forme de motif", copy_pattern: "Copier le motif", copied: "Copié",
@@ -166,6 +171,7 @@ const STRINGS = {
     waiting: "A aguardar o número de LEDs da luz…", unavailable: "A luz está indisponível.",
     confirm_clear: "Desligar todos os LEDs?",
     help: "Clique ou arraste para pintar. Clicar num LED que já tem a cor do pincel desliga o LED. Botão direito do rato: borracha.",
+    open_settings: "Definições, efeitos e histórico da luz", open_help: "Clique no nome da luz para ver as definições, efeitos e histórico.",
     colour: "Cor", motion: "Movimento", direction: "Sentido", density: "Densidade", speed: "Velocidade", shift: "Deslocar desenho",
     effect_on: "Efeito: {effect}",
     pattern: "Padrão", pattern_current: "Este desenho como padrão", copy_pattern: "Copiar padrão", copied: "Copiado",
@@ -704,8 +710,21 @@ class IdealLedPaintCard extends HTMLElement {
         [hidden] { display: none !important; }
         ha-card { padding: 12px 16px 16px; container-type: inline-size; }
         .header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-        .title { font-size: 1.25em; cursor: pointer; }
-        .title:hover { text-decoration: underline; }
+        /* The light's name is a button that opens Home Assistant's own dialog
+           for the light. The icon stays quiet until hover or focus. */
+        .title { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 2px 0;
+          font: inherit; font-size: 1.25em; text-align: left; background: none; border: none; border-radius: 4px;
+          color: var(--primary-text-color); cursor: pointer; }
+        .title .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+          border-bottom: 1px solid transparent; transition: border-color 140ms ease; }
+        .title ha-icon { --mdc-icon-size: 17px; flex: none; color: var(--secondary-text-color);
+          opacity: 0.45; transition: opacity 140ms ease, color 140ms ease, transform 140ms ease; }
+        .title:hover ha-icon, .title:focus-visible ha-icon { opacity: 1; color: var(--primary-color);
+          transform: translate(1px, -1px); }
+        .title:hover .name, .title:focus-visible .name { border-bottom-color: var(--primary-color); }
+        .title:focus { outline: none; }
+        .title:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+        @media (hover: none) { .title ha-icon { opacity: 0.75; } }
         .status { font-size: 0.85em; color: var(--secondary-text-color); text-align: right; }
         .status.error { color: var(--error-color, #db4437); }
         .message { padding: 16px 0; color: var(--secondary-text-color); }
@@ -757,6 +776,7 @@ class IdealLedPaintCard extends HTMLElement {
         .legend .marks > span { display: inline-flex; align-items: center; gap: 3px; }
         .legend svg.mark { width: 14px; height: 14px; }
         .help { margin-top: 10px; font-size: 0.8em; color: var(--secondary-text-color); }
+        .help .hint { display: block; margin-top: 2px; }
         @container (max-width: 480px) {
           ha-card { padding: 10px 10px 12px; }
           .toolbar { gap: 5px; }
@@ -770,7 +790,10 @@ class IdealLedPaintCard extends HTMLElement {
         }
       </style>
       <ha-card>
-        <div class="header"><span class="title"></span><span class="status"></span></div>
+        <div class="header">
+          <button class="title" type="button"><span class="name"></span><ha-icon icon="mdi:open-in-new"></ha-icon></button>
+          <span class="status"></span>
+        </div>
         <div class="message" hidden></div>
         <div class="body">
           <div class="toolbar">
@@ -824,7 +847,8 @@ class IdealLedPaintCard extends HTMLElement {
             <div class="row"><button data-pattern="copy_yaml"><ha-icon icon="mdi:content-copy"></ha-icon><span data-text="copy_automation"></span></button>
               <span class="copied" data-note="copy_yaml"></span></div>
           </div>
-          <div class="help" data-text="help"></div>
+          <div class="help"><span data-text="help"></span>
+            <span class="hint" data-text="open_help"></span></div>
         </div>
       </ha-card>`;
     this._root = this.shadowRoot;
@@ -834,14 +858,7 @@ class IdealLedPaintCard extends HTMLElement {
     this._canvas.addEventListener("pointerup", () => this._onPointerUp());
     this._canvas.addEventListener("pointercancel", () => this._onPointerUp());
     this._canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    // The title opens the light's own dialog (colour, brightness, effects),
-    // like the name on a tile card.
-    this._root.querySelector(".title").addEventListener("click", () => {
-      if (!this._config || !this._config.entity) return;
-      this.dispatchEvent(new CustomEvent("hass-more-info", {
-        detail: { entityId: this._config.entity }, bubbles: true, composed: true,
-      }));
-    });
+    this._root.querySelector(".title").addEventListener("click", () => this._moreInfo());
     for (const button of this._root.querySelectorAll("[data-tool]")) {
       button.addEventListener("click", () => this._setTool(button.dataset.tool));
     }
@@ -1030,12 +1047,26 @@ class IdealLedPaintCard extends HTMLElement {
     this._root.querySelector('[data-show="speed"]').hidden = still;
   }
 
+  // Home Assistant's own dialog for the light (on, off, colour, effects,
+  // history, and a link on to the device page). The card draws none of those.
+  _moreInfo() {
+    if (!this._config || !this._config.entity) return;
+    this.dispatchEvent(new CustomEvent("hass-more-info", {
+      detail: { entityId: this._config.entity },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
   _updateHeader() {
     if (!this._root || !this._hass) return;
     const entity = this._config && this._config.entity;
     const state = entity && this._hass.states[entity];
-    this._root.querySelector(".title").textContent =
+    const title = this._root.querySelector(".title");
+    title.querySelector(".name").textContent =
       (this._config && this._config.title) || (state && state.attributes.friendly_name) || entity || "iDeal LED";
+    title.title = this._t("open_settings");
+    title.setAttribute("aria-label", this._t("open_settings"));
     this._updateStatus();
   }
 

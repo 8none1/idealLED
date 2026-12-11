@@ -103,7 +103,7 @@ Pick a colour on the **Colour** tab (a preset, one already in the picture, or th
 | Clear | Turns every LED off (it asks first). |
 | Send all | Sends the whole picture again, for when the light and Home Assistant disagree, for example after the light lost power. |
 
-The header shows how many LEDs are lit and how many are moving.  Click the light's name in the header to open its usual dialog: on, off, brightness, colour and effects.  Effects aren't on the card.  While one plays, the header names it, and painting or **Send all** brings the picture back.
+The header shows how many LEDs are lit and how many are moving.  Click the light's name in the header (it has a small arrow) to open Home Assistant's own dialog for the light: on, off, brightness, colour, effects and history, with a link on to the device page.  The card only paints; everything else stays where Home Assistant already puts it.  Effects aren't on the card.  While one plays, the header names it, and painting or **Send all** brings the picture back.
 
 **Pixel effects (strips, garlands and curtains)**
 
