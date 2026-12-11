@@ -3,7 +3,7 @@ import asyncio
 # from datetime import datetime
 from homeassistant.components import bluetooth
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.components.light import ColorMode
+from homeassistant.components.light import EFFECT_OFF, ColorMode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTCharacteristic, BleakGATTServiceCollection
@@ -744,7 +744,10 @@ class IDEALLEDInstance(PaintMixin):
 
     @property
     def effect_list(self) -> list[str]:
-        effects = list(self._effect_ids())
+        # "off" first: HA's own entry for "no effect", which goes back to the
+        # plain colour (the only way out of a style now that a colour change
+        # keeps the style, issue #62).
+        effects = [EFFECT_OFF] + list(self._effect_ids())
         if self._command_type == "TYPE2":
             effects += list(STYLES_TYPE2)
         # "Picture" shows the painted picture again; listed once there is one
@@ -826,6 +829,16 @@ class IDEALLEDInstance(PaintMixin):
         if brightness is None:
             brightness = self._brightness if self._brightness is not None else 255
         self._brightness = brightness
+        if self.style_active and not self._legacy:
+            # A two-colour style is showing: the colour is the style's colour 1
+            # and the style keeps running, as on the app's style screen
+            # (issue #62).  The "off" effect goes back to a plain colour.
+            self._color_mode = ColorMode.HS
+            self._paint_mark_stale()
+            colour2 = self._full_rgb(self._second_hs_color) if self._second_on else [0, 0, 0]
+            await self._write_sgls(STYLES_TYPE2[self._effect], self._full_rgb(hs_col), colour2, brightness)
+            self._notify_update()
+            return
         self._effect = None
         self._color_mode = ColorMode.HS
         self._paint_mark_stale()
@@ -896,6 +909,12 @@ class IDEALLEDInstance(PaintMixin):
         if brightness is NotImplemented or brightness is None:
             brightness = self._brightness if self._brightness is not None else 255
         self._brightness = brightness
+
+        if effect == EFFECT_OFF:
+            # HA's "no effect": the plain colour, at this brightness
+            self._effect = None
+            await self.set_rgb_color(self._hs_color or (0, 0), brightness)
+            return
 
         if effect == PAINT_EFFECT and self.supports_paint:
             # The painted picture (paint_device.py), at this brightness

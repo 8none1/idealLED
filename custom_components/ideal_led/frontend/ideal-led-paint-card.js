@@ -1078,7 +1078,8 @@ class IdealLedPaintCard extends HTMLElement {
     if (this._error) text = this._t("send_failed", { error: this._error });
     else if (state && state.state === "unavailable") text = this._t("unavailable");
     else if (this._sending) text = this._t("sending");
-    else if (state && state.state === "on" && state.attributes.effect && state.attributes.effect !== PICTURE_EFFECT) {
+    else if (state && state.state === "on" && state.attributes.effect && state.attributes.effect !== PICTURE_EFFECT
+      && state.attributes.effect !== "off") {
       text = this._t("effect_on", { effect: state.attributes.effect });
     } else if (this._ledCount) {
       let lit = 0;

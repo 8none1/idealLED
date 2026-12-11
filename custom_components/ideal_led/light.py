@@ -13,6 +13,7 @@ from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_HS_COLOR,
     ATTR_EFFECT,
+    EFFECT_OFF,
     ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
@@ -221,7 +222,9 @@ class IDEALLEDLight(LightEntity):
 
     @property
     def effect(self):
-        return self._instance._effect
+        # HA's "off" when no effect is showing, so the effect list can offer
+        # it as the way back to a plain colour.
+        return self._instance._effect or EFFECT_OFF
 
     @property
     def supported_features(self) -> int:

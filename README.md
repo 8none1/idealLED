@@ -49,7 +49,7 @@ The effect colours are the app's default palette.  The effect speed slider works
 
 ### Two-colour styles (TYPE2)
 
-TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles.  Every style takes two colours: the first is the light's colour, the second comes from a second light entity called **Second colour**, which is only available while a style is showing (white until you change it, black when you turn it off).  The app doesn't name its styles, so try them to see what each one does.  Choosing a colour on the main light goes back to a plain colour.
+TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles.  Every style takes two colours: the first is the light's colour, the second comes from a second light entity called **Second colour**, which is only available while a style is showing (white until you change it, black when you turn it off).  The app doesn't name its styles, so try them to see what each one does.  While a style is showing, changing the main light's colour changes the style's first colour and the style keeps running, as on the app's style screen.  To go back to a plain colour, pick **off** in the effect list.
 
 ### Changes to the commands in 0.0.14
 

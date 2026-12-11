@@ -243,7 +243,7 @@ async def test_type2_paint_via_websocket(hass, hass_ws_client, light_entity):
         await hass.services.async_call(
             "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
         )
-        assert hass.states.get(light_entity).attributes["effect"] is None
+        assert hass.states.get(light_entity).attributes["effect"] == "off"
         fake.clear()
         assert (await _paint_ws(client, light_entity, pixels=[[6, 60, 100, 100]]))["success"]
         assert fake.names() == ["DOOT", "DOOTCP", "DTARTCY"]
@@ -620,5 +620,66 @@ async def test_old_stored_whole_picture_motion_migrates(hass, hass_storage, ligh
     try:
         assert instance.paint_led_motions == {1: "flash", 3: "flash"}
         assert instance.paint_motion.name == "still" and instance.paint_motion.speed == 40
+    finally:
+        _stop(patches)
+
+
+async def test_type2_colour_keeps_a_style(hass, light_entity):
+    """Issue #62: a colour change while a style shows changes colour 1, the "off" effect ends it."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    second = "light.curtain_second_colour"
+    try:
+        state = hass.states.get(light_entity)
+        assert state.attributes["effect_list"][0] == "off"
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [0, 100], "brightness": 255},
+            blocking=True,
+        )
+        assert hass.states.get(light_entity).attributes["effect"] == "off"
+        assert hass.states.get(second).state == "unavailable"
+
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "effect": "Style 02"}, blocking=True,
+        )
+        assert hass.states.get(second).state == "on"
+        fake.clear()
+        # A new main colour: still style 1 (Style 02), colour 1 now green, colour 2 white
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
+        )
+        sgls = fake.cmd_packets(b"SGLS")
+        assert len(sgls) == 1 and sgls[0][5] == 1
+        assert sgls[0][9:15] == bytes([0, 255, 0, 255, 255, 255])
+        assert hass.states.get(light_entity).attributes["effect"] == "Style 02"
+        assert hass.states.get(second).state == "on"
+
+        # The second colour still works with the new colour 1
+        fake.clear()
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": second, "hs_color": [240, 100]}, blocking=True,
+        )
+        sgls = fake.cmd_packets(b"SGLS")
+        assert sgls[-1][5] == 1 and sgls[-1][9:15] == bytes([0, 255, 0, 0, 0, 255])
+
+        # "off" goes back to a plain colour: style 0, both colours the same
+        fake.clear()
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "effect": "off"}, blocking=True,
+        )
+        sgls = fake.cmd_packets(b"SGLS")
+        assert len(sgls) == 1 and sgls[0][5] == 0
+        assert sgls[0][9:15] == bytes([0, 255, 0, 0, 255, 0])
+        assert hass.states.get(light_entity).attributes["effect"] == "off"
+        assert hass.states.get(second).state == "unavailable"
+
+        # A colour change during a MULT effect still ends the effect, as before
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "effect": "Effect 03"}, blocking=True,
+        )
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "hs_color": [0, 100]}, blocking=True,
+        )
+        assert hass.states.get(light_entity).attributes["effect"] == "off"
     finally:
         _stop(patches)
