@@ -89,6 +89,10 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         LOGGER.debug("Discovered bluetooth devices, step bluetooth, : %s , %s", discovery_info.address, discovery_info.name)
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
+        # Lights added by hand before 0.0.15 have a lower-case unique ID, which
+        # HA compares exactly, so the light was offered again (issue #62).
+        if self._mac_configured(discovery_info.address):
+            return self.async_abort(reason="already_configured")
         device = DeviceData(discovery_info)
         self.context["title_placeholders"] = {"name": device.name()}
         if device.supported():
@@ -96,6 +100,15 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             return await self.async_step_bluetooth_confirm()
         else:
             return self.async_abort(reason="not_supported")
+
+    def _mac_configured(self, address: str) -> bool:
+        """True if a config entry already has this light, whatever the case."""
+        address = format_mac(address)
+        for entry in self._async_current_entries(include_ignore=False):
+            for value in (entry.unique_id, entry.data.get(CONF_MAC)):
+                if value and format_mac(value) == address:
+                    return True
+        return False
 
     async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -124,10 +137,9 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             return await self.async_step_validate()            
 
-        current_addresses = self._async_current_ids()
         for discovery_info in async_discovered_service_info(self.hass):
             self.mac = discovery_info.address
-            if self.mac in current_addresses:
+            if self._mac_configured(self.mac):
                 LOGGER.debug("Device %s in current_addresses", (self.mac))
                 continue
             if any(device.address() == self.mac for device in self._discovered_devices):
@@ -182,7 +194,11 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:            
             self.mac = user_input[CONF_MAC]
             self.name = user_input["name"]
-            await self.async_set_unique_id(format_mac(self.mac))
+            # Upper case, as Bluetooth discovery gives it, so a later discovery
+            # of the same light sees it is already set up.
+            self.mac = format_mac(self.mac).upper()
+            await self.async_set_unique_id(self.mac)
+            self._abort_if_unique_id_configured()
             return await self.async_step_validate()
 
         return self.async_show_form(
