@@ -819,9 +819,9 @@ class IdealLedPaintCard extends HTMLElement {
         <div class="body">
           <div class="toolbar">
             <button data-tool="brush"><ha-icon icon="mdi:brush"></ha-icon><span data-text="brush"></span></button>
+            <button data-tool="motion" hidden><ha-icon icon="mdi:motion-play-outline"></ha-icon><span data-text="motion_tool"></span></button>
             <button data-tool="eraser"><ha-icon icon="mdi:eraser"></ha-icon><span data-text="eraser"></span></button>
             <button data-tool="picker"><ha-icon icon="mdi:eyedropper"></ha-icon><span data-text="picker"></span></button>
-            <button data-tool="motion" hidden><ha-icon icon="mdi:motion-play-outline"></ha-icon><span data-text="motion_tool"></span></button>
             <span class="spacer"></span>
             <button data-action="fill"><ha-icon icon="mdi:format-color-fill"></ha-icon><span data-text="fill"></span></button>
             <button data-action="clear"><ha-icon icon="mdi:delete-outline"></ha-icon><span data-text="clear"></span></button>
