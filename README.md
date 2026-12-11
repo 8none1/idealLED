@@ -73,7 +73,7 @@ serpentine: true   # optional, strips only: every other row right to left, as th
 mirror: false      # optional, trees and matrix lights: flip left and right
 ```
 
-Pick a colour and click (or tap) or drag across the LEDs.  Clicking an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion and speed settings, an effects tab, and a **Copy automation** button that gives you a ready-made action for the picture on screen.
+Pick a colour and click (or tap) or drag across the LEDs.  Clicking an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion and speed settings, and a **Copy automation** button that gives you a ready-made action for the picture on screen.  Effects are not on the card: pick one from the light's own controls.  While an effect plays, the card header names it, and painting or **Send all** brings the picture back.
 
 On strips, garlands and curtains every LED has its own motion.  Pick the **Pixel effect** tool (or open the **Motion** tab) and click a lit LED to cycle it through still, breathe and flash; a small badge on the LED shows its motion.  Painting a new colour keeps the LED's motion.  The speed applies to every moving LED.  Trees and matrix lights have one motion for the whole picture, picked on the motion tab.
 

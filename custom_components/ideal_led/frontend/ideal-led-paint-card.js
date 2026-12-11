@@ -20,10 +20,8 @@
  * The integration serves and loads this file. It keeps the picture (the lamp
  * cannot report it) and sends it to the light.
  *
- * The Effects tab is the alternative to the picture: the light's own effect
- * list (the effect_list attribute, as in the more-info dialog), played with
- * light.turn_on, and the effect speed number entity of the same device.
- * Painting, or "Show the picture", brings the picture back.
+ * Effects are left to the light's own controls (the more-info dialog). While
+ * one plays, the header names it; painting or Send all brings the picture back.
  *
  * The Pattern tab shows the picture as a pattern string (made by the
  * integration), copies it, and applies a pasted one. The same string works
@@ -32,6 +30,8 @@
 
 const CARD_TYPE = "ideal-led-paint-card";
 const DOMAIN = "ideal_led";
+// The integration's effect for the painted picture (paint.py PAINT_EFFECT).
+const PICTURE_EFFECT = "Picture";
 const WS_SUBSCRIBE = "ideal_led/paint/subscribe";
 const WS_UPDATE = "ideal_led/paint/update";
 const SEND_DELAY_MS = 80;
@@ -57,9 +57,7 @@ const STRINGS = {
     confirm_clear: "Turn every LED off?",
     help: "Click or drag to paint. Clicking an LED that already has the brush colour turns it off. Right mouse button: eraser.",
     colour: "Colour", motion: "Motion", direction: "Direction", density: "Density", speed: "Speed", shift: "Shift picture",
-    effects: "Effects", effect: "Effect", choose_effect: "Choose an effect…", show_picture: "Show the picture",
-    effect_on: "Effect: {effect}", no_effects: "This light has no effects.",
-    effects_help: "The lamp plays an effect instead of the picture. Painting or Show the picture brings the picture back.",
+    effect_on: "Effect: {effect}",
     pattern: "Pattern", pattern_current: "This picture as a pattern", copy_pattern: "Copy pattern", copied: "Copied",
     copy_failed: "Could not copy: select the text and copy it by hand.", pattern_paste: "Paste a pattern", apply_pattern: "Apply",
     pattern_help: "One colour per LED from LED 1, such as #FF0000*15, #0000FF*45. off or - turns an LED off. Apply replaces the whole picture.", automation: "For an automation", copy_automation: "Copy automation",
@@ -81,9 +79,7 @@ const STRINGS = {
     confirm_clear: "Zgasić wszystkie diody?",
     help: "Kliknij lub przeciągnij, aby malować. Kliknięcie diody w kolorze pędzla gasi ją. Prawy przycisk myszy: gumka.",
     colour: "Kolor", motion: "Ruch", direction: "Kierunek", density: "Gęstość", speed: "Prędkość", shift: "Przesuń rysunek",
-    effects: "Efekty", effect: "Efekt", choose_effect: "Wybierz efekt…", show_picture: "Pokaż rysunek",
-    effect_on: "Efekt: {effect}", no_effects: "Ta lampa nie ma efektów.",
-    effects_help: "Lampa gra efekt zamiast rysunku. Malowanie albo Pokaż rysunek przywraca rysunek.",
+    effect_on: "Efekt: {effect}",
     pattern: "Wzór", pattern_current: "Ten rysunek jako wzór", copy_pattern: "Kopiuj wzór", copied: "Skopiowano",
     copy_failed: "Nie udało się skopiować: zaznacz tekst i skopiuj go ręcznie.", pattern_paste: "Wklej wzór", apply_pattern: "Zastosuj",
     pattern_help: "Jeden kolor na diodę od diody 1, np. #FF0000*15, #0000FF*45. off lub - gasi diodę. Zastosuj zastępuje cały rysunek.", automation: "Do automatyzacji", copy_automation: "Kopiuj automatyzację",
@@ -105,9 +101,7 @@ const STRINGS = {
     confirm_clear: "Alle LEDs ausschalten?",
     help: "Zum Malen klicken oder ziehen. Klicken auf eine LED, die schon die Pinselfarbe hat, schaltet die LED aus. Rechte Maustaste: Radierer.",
     colour: "Farbe", motion: "Bewegung", direction: "Richtung", density: "Dichte", speed: "Geschwindigkeit", shift: "Bild verschieben",
-    effects: "Effekte", effect: "Effekt", choose_effect: "Effekt wählen…", show_picture: "Bild anzeigen",
-    effect_on: "Effekt: {effect}", no_effects: "Diese Leuchte hat keine Effekte.",
-    effects_help: "Die Leuchte spielt einen Effekt statt des Bilds. Malen oder Bild anzeigen holt das Bild zurück.",
+    effect_on: "Effekt: {effect}",
     pattern: "Muster", pattern_current: "Dieses Bild als Muster", copy_pattern: "Muster kopieren", copied: "Kopiert",
     copy_failed: "Kopieren fehlgeschlagen: Den Text markieren und von Hand kopieren.", pattern_paste: "Muster einfügen", apply_pattern: "Anwenden",
     pattern_help: "Eine Farbe pro LED ab LED 1, etwa #FF0000*15, #0000FF*45. off oder - schaltet eine LED aus. Anwenden ersetzt das ganze Bild.", automation: "Für eine Automatisierung", copy_automation: "Automatisierung kopieren",
@@ -129,9 +123,7 @@ const STRINGS = {
     confirm_clear: "¿Apagar todos los LEDs?",
     help: "Haz clic o arrastra para pintar. Hacer clic en un LED que ya tiene el color del pincel lo apaga. Botón derecho del ratón: borrador.",
     colour: "Color", motion: "Movimiento", direction: "Dirección", density: "Densidad", speed: "Velocidad", shift: "Desplazar dibujo",
-    effects: "Efectos", effect: "Efecto", choose_effect: "Elige un efecto…", show_picture: "Mostrar el dibujo",
-    effect_on: "Efecto: {effect}", no_effects: "Esta luz no tiene efectos.",
-    effects_help: "La luz reproduce un efecto en lugar del dibujo. Pintar o Mostrar el dibujo recupera el dibujo.",
+    effect_on: "Efecto: {effect}",
     pattern: "Patrón", pattern_current: "Este dibujo como patrón", copy_pattern: "Copiar patrón", copied: "Copiado",
     copy_failed: "No se pudo copiar: selecciona el texto y cópialo a mano.", pattern_paste: "Pega un patrón", apply_pattern: "Aplicar",
     pattern_help: "Un color por LED desde el LED 1, por ejemplo #FF0000*15, #0000FF*45. off o - apaga un LED. Aplicar reemplaza todo el dibujo.", automation: "Para una automatización", copy_automation: "Copiar automatización",
@@ -153,9 +145,7 @@ const STRINGS = {
     confirm_clear: "Éteindre toutes les LEDs ?",
     help: "Cliquez ou glissez pour peindre. Cliquer sur une LED qui a déjà la couleur du pinceau l'éteint. Bouton droit de la souris : gomme.",
     colour: "Couleur", motion: "Mouvement", direction: "Sens", density: "Densité", speed: "Vitesse", shift: "Décaler le dessin",
-    effects: "Effets", effect: "Effet", choose_effect: "Choisir un effet…", show_picture: "Afficher le dessin",
-    effect_on: "Effet : {effect}", no_effects: "Cette lumière n'a pas d'effets.",
-    effects_help: "La lumière joue un effet à la place du dessin. Peindre ou Afficher le dessin fait revenir le dessin.",
+    effect_on: "Effet : {effect}",
     pattern: "Motif", pattern_current: "Ce dessin sous forme de motif", copy_pattern: "Copier le motif", copied: "Copié",
     copy_failed: "Copie impossible : sélectionnez le texte et copiez-le à la main.", pattern_paste: "Collez un motif", apply_pattern: "Appliquer",
     pattern_help: "Une couleur par LED à partir de la LED 1, par exemple #FF0000*15, #0000FF*45. off ou - éteint une LED. Appliquer remplace tout le dessin.", automation: "Pour une automatisation", copy_automation: "Copier l'automatisation",
@@ -177,9 +167,7 @@ const STRINGS = {
     confirm_clear: "Desligar todos os LEDs?",
     help: "Clique ou arraste para pintar. Clicar num LED que já tem a cor do pincel desliga o LED. Botão direito do rato: borracha.",
     colour: "Cor", motion: "Movimento", direction: "Sentido", density: "Densidade", speed: "Velocidade", shift: "Deslocar desenho",
-    effects: "Efeitos", effect: "Efeito", choose_effect: "Escolha um efeito…", show_picture: "Mostrar o desenho",
-    effect_on: "Efeito: {effect}", no_effects: "Esta luz não tem efeitos.",
-    effects_help: "A luz reproduz um efeito em vez do desenho. Pintar ou Mostrar o desenho repõe o desenho.",
+    effect_on: "Efeito: {effect}",
     pattern: "Padrão", pattern_current: "Este desenho como padrão", copy_pattern: "Copiar padrão", copied: "Copiado",
     copy_failed: "Não foi possível copiar: selecione o texto e copie-o à mão.", pattern_paste: "Cole um padrão", apply_pattern: "Aplicar",
     pattern_help: "Uma cor por LED a partir do LED 1, por exemplo #FF0000*15, #0000FF*45. off ou - desliga um LED. Aplicar substitui todo o desenho.", automation: "Para uma automação", copy_automation: "Copiar automação",
@@ -280,7 +268,6 @@ class IdealLedPaintCard extends HTMLElement {
     if (first) this._render();
     else {
       this._updateHeader();
-      this._renderEffects();
     }
   }
 
@@ -540,33 +527,6 @@ class IdealLedPaintCard extends HTMLElement {
     this._send({ motion: changes }).finally(() => { this._motionSending -= 1; });
   }
 
-  _setEffect(effect) {
-    this._error = "";
-    this._hass.callService("light", "turn_on", { entity_id: this._config.entity, effect })
-      .catch((err) => { this._error = (err && err.message) || String(err); this._updateStatus(); });
-  }
-
-  _setEffectSpeed(value) {
-    const entity = this._speedEntity();
-    if (!entity) return;
-    this._hass.callService("number", "set_value", { entity_id: entity, value })
-      .catch((err) => { this._error = (err && err.message) || String(err); this._updateStatus(); });
-  }
-
-  // The effect speed number entity of the light's device (number.py).
-  _speedEntity() {
-    const entities = this._hass && this._hass.entities;
-    const light = entities && this._config && entities[this._config.entity];
-    if (!light || !light.device_id) return null;
-    // Prefer an entity with the effect_speed translation key; without one,
-    // take the device's only number entity of this integration.
-    const numbers = Object.values(entities).filter((e) => e.device_id === light.device_id
-      && e.platform === DOMAIN && e.entity_id.startsWith("number."));
-    const found = numbers.find((e) => e.translation_key === "effect_speed")
-      || (numbers.length === 1 ? numbers[0] : null);
-    return found && this._hass.states[found.entity_id] ? found.entity_id : null;
-  }
-
   _shift(delta) {
     const count = this._ledCount;
     const colours = [];
@@ -772,13 +732,7 @@ class IdealLedPaintCard extends HTMLElement {
         .tabs button { flex: 1; justify-content: center; }
         .tabs .moving { color: var(--primary-color); font-size: 0.8em; }
         .tabs button.active .moving { color: inherit; }
-        .motion, .effects { display: grid; gap: 6px; margin-top: 12px; }
-        .effects label.choice { grid-template-columns: 6.5em 1fr; }
-        .effects select { width: 100%; min-width: 0; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--divider-color);
-          background: var(--card-background-color); color: var(--primary-text-color); }
-        .effects input[type=range] { background: var(--divider-color); }
-        .effects .note { font-size: 0.85em; color: var(--secondary-text-color); }
-        .effects .picture { justify-self: start; }
+        .motion { display: grid; gap: 6px; margin-top: 12px; }
         .motion label.choice { grid-template-columns: 6.5em 1fr auto; }
         .motion select { width: 100%; min-width: 0; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--divider-color);
           background: var(--card-background-color); color: var(--primary-text-color); }
@@ -807,8 +761,6 @@ class IdealLedPaintCard extends HTMLElement {
           .tabs button { padding: 4px 6px; }
           .motion label.choice { grid-template-columns: 1fr auto; }
           .motion label.choice > span:first-child { display: none; }
-          .effects label.choice { grid-template-columns: 1fr; }
-          .effects label.choice > span:first-child { display: none; }
           label { grid-template-columns: 5.5em 1fr 3em; }
           .swatches .name { min-width: 100%; }
         }
@@ -833,8 +785,6 @@ class IdealLedPaintCard extends HTMLElement {
             <button data-tab="colour"><ha-icon icon="mdi:palette"></ha-icon><span data-text="colour"></span></button>
             <button data-tab="motion"><ha-icon icon="mdi:motion-play-outline"></ha-icon><span data-text="motion"></span>
               <span class="moving" hidden>●</span></button>
-            <button data-tab="effects"><ha-icon icon="mdi:auto-fix"></ha-icon><span data-text="effects"></span>
-              <span class="moving" hidden>●</span></button>
             <button data-tab="pattern" hidden><ha-icon icon="mdi:clipboard-text-outline"></ha-icon><span data-text="pattern"></span></button>
           </div>
           <div class="panel" data-panel="colour">
@@ -857,14 +807,6 @@ class IdealLedPaintCard extends HTMLElement {
             <div class="shift"><span data-text="shift"></span>
               <button data-shift="-1"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
               <button data-shift="1"><ha-icon icon="mdi:chevron-right"></ha-icon></button></div>
-          </div>
-          <div class="panel effects" data-panel="effects">
-            <div class="note" data-show="no_effects" data-text="no_effects"></div>
-            <label class="choice" data-show="effect_list"><span data-text="effect"></span><select></select></label>
-            <label data-show="effect_speed"><span data-text="speed"></span>
-              <input type="range" min="0" max="100"><span></span></label>
-            <div class="note" data-show="effect_on" data-text="effects_help"></div>
-            <button class="picture" data-show="effect_on"><ha-icon icon="mdi:draw"></ha-icon><span data-text="show_picture"></span></button>
           </div>
           <div class="panel pattern" data-panel="pattern">
             <div class="note" data-text="pattern_help"></div>
@@ -924,12 +866,6 @@ class IdealLedPaintCard extends HTMLElement {
       input.addEventListener("input", () => { input.nextElementSibling.textContent = `${input.value}%`; });
       input.addEventListener("change", () => this._setMotion({ [key]: Number(input.value) }));
     }
-    const effectSelect = this._root.querySelector(".effects select");
-    effectSelect.addEventListener("change", () => { if (effectSelect.value) this._setEffect(effectSelect.value); });
-    const speedInput = this._root.querySelector(".effects input[type=range]");
-    speedInput.addEventListener("input", () => { speedInput.nextElementSibling.textContent = `${speedInput.value}%`; });
-    speedInput.addEventListener("change", () => this._setEffectSpeed(Number(speedInput.value)));
-    this._root.querySelector(".effects .picture").addEventListener("click", () => this._sendAll());
     const patternPanel = this._root.querySelector(".pattern");
     patternPanel.querySelector('[data-pattern="copy"]').addEventListener("click", () => this._copy(
       patternPanel.querySelector(".current"), patternPanel.querySelector('[data-note="copy"]')));
@@ -980,7 +916,6 @@ class IdealLedPaintCard extends HTMLElement {
     this._updateHeader();
     this._updateColour();
     this._renderMotion();
-    this._renderEffects();
     this._renderPattern();
     this._draw();
   }
@@ -1083,53 +1018,6 @@ class IdealLedPaintCard extends HTMLElement {
     this._root.querySelector('[data-show="speed"]').hidden = still;
   }
 
-  _renderEffects() {
-    if (!this._root || !this._hass) return;
-    const state = this._config && this._hass.states[this._config.entity];
-    const attrs = (state && state.attributes) || {};
-    const effects = Array.isArray(attrs.effect_list) ? attrs.effect_list : [];
-    const current = state && state.state === "on" && attrs.effect ? attrs.effect : "";
-    const panel = this._root.querySelector(".effects");
-    const select = panel.querySelector("select");
-    const key = effects.join("\n") + this._lang();
-    if (select.dataset.key !== key) {
-      select.dataset.key = key;
-      const placeholder = document.createElement("option");
-      placeholder.value = "";
-      placeholder.disabled = true;
-      placeholder.textContent = this._t("choose_effect");
-      select.replaceChildren(placeholder, ...effects.map((name) => {
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
-        return option;
-      }));
-    }
-    select.value = effects.includes(current) ? current : "";
-    const speedEntity = this._speedEntity();
-    const input = panel.querySelector("input[type=range]");
-    // Not while the slider is being dragged: a state update would make it jump.
-    if (speedEntity && this.shadowRoot.activeElement !== input) {
-      const speed = this._hass.states[speedEntity];
-      const value = Math.round(Number(speed.state));
-      if (Number.isFinite(value)) {
-        input.min = speed.attributes.min !== undefined ? speed.attributes.min : 0;
-        input.max = speed.attributes.max !== undefined ? speed.attributes.max : 100;
-        input.value = value;
-        input.nextElementSibling.textContent = `${value}%`;
-      }
-    }
-    const show = {
-      no_effects: !effects.length,
-      effect_list: !!effects.length,
-      effect_speed: !!effects.length && !!speedEntity,
-      effect_on: !!current,
-    };
-    for (const el of panel.querySelectorAll("[data-show]")) el.hidden = !show[el.dataset.show];
-    this._root.querySelector('[data-tab="effects"] .moving').hidden = !current;
-    this._updateStatus();
-  }
-
   _updateHeader() {
     if (!this._root || !this._hass) return;
     const entity = this._config && this._config.entity;
@@ -1147,7 +1035,7 @@ class IdealLedPaintCard extends HTMLElement {
     if (this._error) text = this._t("send_failed", { error: this._error });
     else if (state && state.state === "unavailable") text = this._t("unavailable");
     else if (this._sending) text = this._t("sending");
-    else if (state && state.state === "on" && state.attributes.effect) {
+    else if (state && state.state === "on" && state.attributes.effect && state.attributes.effect !== PICTURE_EFFECT) {
       text = this._t("effect_on", { effect: state.attributes.effect });
     } else if (this._ledCount) {
       let lit = 0;
@@ -1285,6 +1173,6 @@ if (!customElements.get(CARD_TYPE)) {
   window.customCards.push({
     type: CARD_TYPE,
     name: "iDeal LED paint",
-    description: "Paint the LEDs of a light one by one, or pick one of its effects.",
+    description: "Paint the LEDs of a light one by one.",
   });
 }
