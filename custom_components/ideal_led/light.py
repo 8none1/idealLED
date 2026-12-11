@@ -125,9 +125,11 @@ async def _async_paint_leds(entity: LightEntity, call: ServiceCall) -> None:
         leds = paint.parse_leds(data.get("leds"), instance.paint_led_count)
     except ValueError as err:
         raise ServiceValidationError(f"leds: {err}") from err
-    if not await instance.paint_leds({led: colour for led in leds}, replace=data["replace"]):
-        raise HomeAssistantError(f"Painting LEDs on {entity.entity_id} failed")
+    ok = await instance.paint_leds({led: colour for led in leds}, replace=data["replace"])
+    # The picture changed even if the send failed
     entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Painting LEDs on {entity.entity_id} failed")
 
 
 async def _async_set_paint_motion(entity: LightEntity, call: ServiceCall) -> None:
@@ -140,9 +142,11 @@ async def _async_set_paint_motion(entity: LightEntity, call: ServiceCall) -> Non
     except ValueError as err:
         # For example a motion this kind of light does not have
         raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
-    if not await instance.paint_leds({}, motion=motion):
-        raise HomeAssistantError(f"Setting the paint motion on {entity.entity_id} failed")
+    ok = await instance.paint_leds({}, motion=motion)
+    # The picture changed even if the send failed
     entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Setting the paint motion on {entity.entity_id} failed")
 
 
 async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> None:
@@ -152,9 +156,11 @@ async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> No
         changes = pattern.parse_pattern(call.data.get("pattern") or "", instance.paint_led_count)
     except ValueError as err:
         raise ServiceValidationError(f"pattern: {err}") from err
-    if not await instance.paint_leds(changes, replace=True):
-        raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
+    ok = await instance.paint_leds(changes, replace=True)
+    # The picture changed even if the send failed
     entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
 
 
 class IDEALLEDLight(LightEntity):

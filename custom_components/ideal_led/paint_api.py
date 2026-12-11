@@ -66,7 +66,7 @@ class _PaintData:
     def forget(self, address: str) -> None:
         """Drop the stored picture of a deleted light."""
         if self.pictures.pop(address, None) is not None:
-            self.store.async_delay_save(lambda: self.pictures, SAVE_DELAY_SECONDS)
+            self.store.async_delay_save(lambda: dict(self.pictures), SAVE_DELAY_SECONDS)
 
     @callback
     def save(self, device: IDEALLEDInstance) -> None:
@@ -74,7 +74,7 @@ class _PaintData:
             "pixels": paint.pixels_to_list(device.paint_pixels),
             "motion": device.paint_motion.to_dict(),
         }
-        self.store.async_delay_save(lambda: self.pictures, SAVE_DELAY_SECONDS)
+        self.store.async_delay_save(lambda: dict(self.pictures), SAVE_DELAY_SECONDS)
 
     @callback
     def changed(self, device: IDEALLEDInstance) -> None:
@@ -179,11 +179,21 @@ ERR_NOT_READY = "not_ready"
 
 
 def _device_for_entity(hass: HomeAssistant, entity_id: str) -> IDEALLEDInstance | None:
+    """The light behind entity_id: only the main light entity counts.
+
+    Not the speed slider or the second colour light, so the permission check
+    is always against the light itself.
+    """
     entry = er.async_get(hass).async_get(entity_id)
-    if entry is None or entry.platform != DOMAIN or entry.config_entry_id is None:
+    if (
+        entry is None or entry.platform != DOMAIN or entry.domain != "light"
+        or entry.config_entry_id is None
+    ):
         return None
     device = hass.data.get(DOMAIN, {}).get(entry.config_entry_id)
-    return device if isinstance(device, IDEALLEDInstance) else None
+    if not isinstance(device, IDEALLEDInstance) or entry.unique_id != device.mac:
+        return None
+    return device
 
 
 @callback
@@ -193,7 +203,7 @@ def _send_lookup_error(
     """Explain why entity_id has no device: not ours, or set up later."""
     entity_id = msg["entity_id"]
     entry = er.async_get(hass).async_get(entity_id)
-    if entry is not None and entry.platform == DOMAIN:
+    if entry is not None and entry.platform == DOMAIN and entry.domain == "light" and not entry.unique_id.endswith("_second_colour"):
         connection.send_error(
             msg["id"], ERR_NOT_READY,
             f"{entity_id} is not set up yet. The light takes one connection at a "

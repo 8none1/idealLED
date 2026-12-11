@@ -16,6 +16,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant.const import CONF_MAC  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.exceptions import ServiceValidationError  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
 from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
 
@@ -43,6 +44,8 @@ class FakeLight:
     def __init__(self, mtu: int = 23, ack_dood: bool = True) -> None:
         self.mtu = mtu
         self.ack_dood = ack_dood
+        # Raise on the write after this many DOODs (a dropped connection)
+        self.fail_after_dood: int | None = None
         self.writes: list[tuple[str, bytes]] = []
         self.instance: idealled.IDEALLEDInstance | None = None
 
@@ -67,6 +70,10 @@ class FakeLight:
 
     async def write(self, data) -> None:
         clear = _dec(data)
+        if clear[1:5] == b"DOOD" and self.fail_after_dood is not None:
+            if self.fail_after_dood == 0:
+                raise OSError("connection lost")
+            self.fail_after_dood -= 1
         self.writes.append(("cmd", clear))
         name = clear[1:]
         if name.startswith(b"DOOD") and self.ack_dood:
@@ -284,12 +291,12 @@ async def test_services_and_motion(hass, light_entity):
         # A new motion goes to every LED (mode and speed are per LED)
         dood = fake.cmd_packets(b"DOOD")
         assert len(dood) == 30 and dood[0][8:10] == bytes([0, 30])
-        with pytest.raises(Exception):
+        with pytest.raises(ServiceValidationError):
             await hass.services.async_call(
                 DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "move_up"},
                 blocking=True,
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ServiceValidationError):
             await hass.services.async_call(
                 DOMAIN, "paint_leds", {"entity_id": light_entity, "leds": "31", "rgb_color": [1, 2, 3]},
                 blocking=True,
@@ -373,5 +380,130 @@ async def test_picture_survives_reload_and_card_is_served(hass, hass_client, lig
         resp = await client.get("/ideal_led/ideal-led-paint-card.js")
         assert resp.status == 200
         assert "ideal-led-paint-card" in await resp.text()
+    finally:
+        _stop(patches)
+
+
+async def _paint_ws(client, entity_id, **msg):
+    await client.send_json_auto_id({"type": "ideal_led/paint/update", "entity_id": entity_id, **msg})
+    while (reply := await client.receive_json())["type"] != "result":
+        pass
+    return reply
+
+
+async def test_picture_effect_and_failure(hass, hass_ws_client, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        client = await hass_ws_client(hass)
+        assert (await _paint_ws(client, light_entity, pixels=[[1, 0, 100, 100]]))["success"]
+        # Picking Picture while it already shows: every LED again, no DEN
+        fake.clear()
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": light_entity, "effect": "Picture"}, blocking=True,
+        )
+        assert "DEN" not in fake.names() and len(fake.cmd_packets(b"DOOD")) == 30
+
+        # The connection drops after 10 LEDs: send_failed, then a full repaint with DEN
+        fake.clear()
+        fake.fail_after_dood = 10
+        with patch.object(idealled, "DEFAULT_ATTEMPTS", 1):
+            reply = await _paint_ws(client, light_entity, pixels=[[2, 0, 100, 100]], full=True)
+        assert not reply["success"] and reply["error"]["code"] == "send_failed"
+        assert instance.paint_pixels[2] == (0, 100, 100)
+        fake.fail_after_dood = None
+        fake.clear()
+        assert (await _paint_ws(client, light_entity, pixels=[[3, 0, 100, 100]]))["success"]
+        assert fake.names()[0] == "DEN" and len(fake.cmd_packets(b"DOOD")) == 30
+    finally:
+        _stop(patches)
+
+
+async def test_queued_paints_are_merged(hass, light_entity):
+    import asyncio
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert await instance.paint_leds({1: (0, 100, 100)})
+        fake.clear()
+        async with instance.command_lock:
+            # Three paints queue up behind a busy light
+            tasks = [
+                hass.async_create_task(instance.paint_leds({led: (120, 100, 100)}))
+                for led in (5, 6, 7)
+            ]
+            await asyncio.sleep(0)
+        assert all(await asyncio.gather(*tasks))
+        # One send with all three LEDs
+        assert fake.names() == ["DOOD", "DOOD", "DOOD", "DSTOP"]
+    finally:
+        _stop(patches)
+
+
+async def test_speed_slider_while_picture_shows(hass, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        await hass.services.async_call(
+            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "breathe"}, blocking=True,
+        )
+        fake.clear()
+        number = next(
+            s.entity_id for s in hass.states.async_all("number")
+        )
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": number, "value": 20}, blocking=True,
+        )
+        assert instance.paint_motion.speed == 20
+        dood = fake.cmd_packets(b"DOOD")
+        assert len(dood) == 30 and dood[0][8:10] == bytes([1, 20])
+    finally:
+        _stop(patches)
+
+
+async def test_subscribe_permission_and_other_entities(
+    hass, hass_ws_client, hass_read_only_access_token, light_entity
+):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        # Read-only users may watch the picture but not paint
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id({"type": "ideal_led/paint/subscribe", "entity_id": light_entity})
+        assert (await client.receive_json())["success"]
+        # The speed slider is not a way in to the light
+        admin = await hass_ws_client(hass)
+        number = next(s.entity_id for s in hass.states.async_all("number"))
+        reply = await _paint_ws(admin, number, pixels=[[1, 0, 100, 100]])
+        assert not reply["success"] and reply["error"]["code"] == "not_found"
+    finally:
+        _stop(patches)
+
+
+async def test_picture_restored_from_storage(hass, hass_storage, light_entity):
+    hass_storage["ideal_led.paint"] = {
+        "version": 1,
+        "key": "ideal_led.paint",
+        "data": {MAC: {"pixels": [[1, 0, 100, 100], [2, 0, 100, 50]], "motion": {"name": "flash", "speed": 40}}},
+    }
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert instance.paint_pixels == {1: (0, 100, 100), 2: (0, 100, 50)}
+        assert instance.paint_motion.name == "flash" and instance.paint_motion.speed == 40
+        # Nothing is sent until asked
+        assert not fake.cmd_packets(b"DOOD")
+        assert "Picture" in hass.states.get(light_entity).attributes["effect_list"]
+    finally:
+        _stop(patches)
+
+
+async def test_corrupt_storage_starts_empty(hass, hass_storage, light_entity):
+    hass_storage["ideal_led.paint"] = {"version": 1, "key": "ideal_led.paint", "data": {MAC: "rubbish"}}
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert instance.paint_pixels == {}
+        assert hass.states.get(light_entity) is not None
     finally:
         _stop(patches)

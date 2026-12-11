@@ -48,6 +48,11 @@ class PaintMixin:
         # picture: at start-up, after any colour or effect, after a failed send.
         self._paint_stale = True
         self._upload_error = False
+        # LEDs changed but not sent yet, and whether every LED has to go
+        self._paint_dirty: set[int] = set()
+        self._paint_dirty_full = False
+        # Counts paint_leds calls, so queued ones can be merged
+        self._paint_generation = 0
         self._paint_led_count_override = max(0, int(led_count_override or 0))
         self.command_lock = asyncio.Lock()
 
@@ -172,20 +177,39 @@ class PaintMixin:
     ) -> bool:
         """Apply changes to the picture and show it.  Returns False if a send failed.
 
-        The picture is updated first, so the card and storage follow it even
+        The picture is updated at once, so the card and storage follow it even
         when the light is out of reach; the next send is then a full one.
+        Calls that queue up behind a slow send (a long drag on the card) are
+        merged: only the last one waiting sends, with everything changed since.
         """
+        self._paint_update_state(changes, full=full, replace=replace, motion=motion)
+        self._paint_generation += 1
+        generation = self._paint_generation
         async with self.command_lock:
-            return await self._paint_apply(changes, full=full, replace=replace, motion=motion)
+            if generation != self._paint_generation:
+                # A later call is waiting and will send these changes too
+                return True
+            dirty, self._paint_dirty = self._paint_dirty, set()
+            dirty_full, self._paint_dirty_full = self._paint_dirty_full, False
+            try:
+                await self._paint_send(
+                    {led: self._paint_pixels.get(led) for led in dirty}, full=dirty_full
+                )
+            except Exception as err:  # noqa: BLE001 - reported to the caller
+                LOGGER.warning("%s: could not send the picture: %s", self.name, err)
+                self._paint_stale = True
+                return False
+            return True
 
-    async def _paint_apply(
+    def _paint_update_state(
         self,
         changes: Mapping[int, Colour | None],
         *,
         full: bool = False,
         replace: bool = False,
         motion: Motion | None = None,
-    ) -> bool:
+    ) -> None:
+        """Change the stored picture and note what has to be sent."""
         count = self.paint_led_count or 0
         changes = {led: colour for led, colour in changes.items() if 1 <= led <= count}
         if replace:
@@ -194,18 +218,14 @@ class PaintMixin:
                 **changes,
             }
         new_pixels, effective = paint.apply_changes(self._paint_pixels, changes)
-        motion_changed = motion is not None and motion != self._paint_motion
-        self._paint_pixels = new_pixels
-        if motion is not None:
+        if motion is not None and motion != self._paint_motion:
+            # The motion is part of every LED's command (TYPE2) or the upload
+            full = True
             self._paint_motion = motion
+        self._paint_pixels = new_pixels
+        self._paint_dirty.update(effective)
+        self._paint_dirty_full = self._paint_dirty_full or full
         self._paint_changed()
-        try:
-            await self._paint_send(effective, full=full or motion_changed)
-        except Exception as err:  # noqa: BLE001 - reported to the caller
-            LOGGER.warning("%s: could not send the picture: %s", self.name, err)
-            self._paint_stale = True
-            return False
-        return True
 
     async def _paint_send(self, effective: Mapping[int, Colour | None], *, full: bool) -> None:
         """Bring the light to the stored picture.  Caller holds command_lock."""
@@ -319,4 +339,20 @@ class PaintMixin:
 
     async def show_picture(self) -> None:
         """Show the stored picture again (the "Picture" effect).  Caller holds command_lock."""
-        await self._paint_send({}, full=True)
+        try:
+            await self._paint_send({}, full=True)
+        except Exception:
+            # Part of the picture may be missing: send it all next time
+            self._paint_stale = True
+            raise
+        self._paint_dirty.clear()
+        self._paint_dirty_full = False
+
+    def paint_layout_changed(self, before: tuple) -> None:
+        """Tell the card when the LED count or grid changed (a late advert or firmware read)."""
+        if before != (self.paint_led_count, self.paint_grid):
+            self._paint_changed()
+
+    @property
+    def paint_layout(self) -> tuple:
+        return (self.paint_led_count, self.paint_grid)

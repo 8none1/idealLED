@@ -77,7 +77,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         instance = hass.data[DOMAIN][entry.entry_id]
-        await instance.stop()
+        # After any paint in progress, so it can't reconnect behind the new instance
+        async with instance.command_lock:
+            await instance.stop()
     hass.data[DOMAIN].pop(entry.entry_id)
     return unload_ok
 

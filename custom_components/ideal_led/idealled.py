@@ -487,8 +487,10 @@ class IDEALLEDInstance(PaintMixin):
         if not firmware or firmware in UNKNOWN_FIRMWARE:
             return
         old_type = self._command_type
+        layout = self.paint_layout
         self._firmware_version = firmware
         self._model = self._detect_model()
+        self.paint_layout_changed(layout)
         LOGGER.info(
             "%s: firmware %s read after setup, command type %s (was %s)",
             self.name, firmware, self.command_type_description, old_type,
@@ -664,6 +666,8 @@ class IDEALLEDInstance(PaintMixin):
         current = self.advert_device_type
         old_type = self._command_type
         self._model = self._detect_model()
+        # The grid or LED count may come with the advert
+        self._paint_changed()
         if self._command_type != old_type:
             LOGGER.info("%s: command type now %s (was %s)", self.name, self.command_type_description, old_type)
         LOGGER.info(
@@ -897,7 +901,6 @@ class IDEALLEDInstance(PaintMixin):
             # The painted picture (paint_device.py), at this brightness
             await self.show_picture()
             return
-        self._paint_mark_stale()
 
         if self.supports_styles and effect in STYLES_TYPE2:
             # A two-colour style: colour 1 is the light's colour, colour 2 the
@@ -905,6 +908,7 @@ class IDEALLEDInstance(PaintMixin):
             self._effect = effect
             self._color_mode = ColorMode.HS
             colour2 = self._full_rgb(self._second_hs_color) if self._second_on else [0, 0, 0]
+            self._paint_mark_stale()
             await self._write_sgls(STYLES_TYPE2[effect], self._full_rgb(self._hs_color), colour2, brightness)
             self._notify_update()
             return
@@ -916,6 +920,7 @@ class IDEALLEDInstance(PaintMixin):
         self._effect = effect
         self._color_mode = ColorMode.BRIGHTNESS
         effect_id = effect_ids[effect]
+        self._paint_mark_stale()
 
         if self._command_type == "TYPE1":
             # ledlight LightEffectsActivity: the EFF frames, then 60 ms later
@@ -1249,8 +1254,15 @@ class IDEALLEDInstance(PaintMixin):
         LOGGER.debug(f"Effect speed set to {speed}")
         if self._effect is None:
             return  # stored, and sent with the next effect
-        if self.picture_showing and self._command_type != "TYPE1":
-            return  # a TYPE2 picture has its own speed (the paint motion)
+        if self.picture_showing:
+            # The picture's speed is the paint motion's: keep the card in step
+            self._paint_motion = self._paint_motion.updated({"speed": speed})
+            self._paint_changed()
+            if self._command_type == "TYPE1":
+                await self._write(self._speed_packet_type1(speed))
+            else:
+                await self.show_picture()  # TYPE2 speed is in every LED's command
+            return
         if self._command_type == "TYPE1":
             # TYPE1 has its own SPEED command, no need to resend the effect
             await self._write_speed_type1(speed)
