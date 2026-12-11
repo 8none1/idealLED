@@ -55,7 +55,7 @@ const STRINGS = {
     not_supported: "This light cannot paint single LEDs.",
     waiting: "Waiting for the LED count from the light…", unavailable: "The light is unavailable.",
     confirm_clear: "Turn every LED off?",
-    help: "Tap or drag to paint. Tapping an LED that already has the brush colour turns it off. Right mouse button: eraser.",
+    help: "Click or drag to paint. Clicking an LED that already has the brush colour turns it off. Right mouse button: eraser.",
     colour: "Colour", motion: "Motion", direction: "Direction", density: "Density", speed: "Speed", shift: "Shift picture",
     effects: "Effects", effect: "Effect", choose_effect: "Choose an effect…", show_picture: "Show the picture",
     effect_on: "Effect: {effect}", no_effects: "This light has no effects.",
@@ -63,7 +63,7 @@ const STRINGS = {
     pattern: "Pattern", pattern_current: "This picture as a pattern", copy_pattern: "Copy pattern", copied: "Copied",
     copy_failed: "Could not copy: select the text and copy it by hand.", pattern_paste: "Paste a pattern", apply_pattern: "Apply",
     pattern_help: "One colour per LED from LED 1, such as #FF0000*15, #0000FF*45. off or - turns an LED off. Apply replaces the whole picture.", automation: "For an automation", copy_automation: "Copy automation",
-    motion_tool: "Motion", legend: "Motion tool: tap a lit LED to change its motion. Marks:", moving_count: "{moving} moving",
+    motion_tool: "Motion", legend: "Motion tool: click a lit LED to change its motion. Marks:", moving_count: "{moving} moving",
     motions: {
       still: "No motion", breathe: "Breathe", flash: "Flash", blink: "Blink",
       move_left: "Move left", move_right: "Move right", move_up: "Move up", move_down: "Move down",
@@ -79,7 +79,7 @@ const STRINGS = {
     not_supported: "Ta lampa nie umie malować pojedynczych diod.",
     waiting: "Czekam na liczbę diod z lampy…", unavailable: "Lampa jest niedostępna.",
     confirm_clear: "Zgasić wszystkie diody?",
-    help: "Dotknij lub przeciągnij, aby malować. Dotknięcie diody w kolorze pędzla gasi ją. Prawy przycisk myszy: gumka.",
+    help: "Kliknij lub przeciągnij, aby malować. Kliknięcie diody w kolorze pędzla gasi ją. Prawy przycisk myszy: gumka.",
     colour: "Kolor", motion: "Ruch", direction: "Kierunek", density: "Gęstość", speed: "Prędkość", shift: "Przesuń rysunek",
     effects: "Efekty", effect: "Efekt", choose_effect: "Wybierz efekt…", show_picture: "Pokaż rysunek",
     effect_on: "Efekt: {effect}", no_effects: "Ta lampa nie ma efektów.",
@@ -87,7 +87,7 @@ const STRINGS = {
     pattern: "Wzór", pattern_current: "Ten rysunek jako wzór", copy_pattern: "Kopiuj wzór", copied: "Skopiowano",
     copy_failed: "Nie udało się skopiować: zaznacz tekst i skopiuj go ręcznie.", pattern_paste: "Wklej wzór", apply_pattern: "Zastosuj",
     pattern_help: "Jeden kolor na diodę od diody 1, np. #FF0000*15, #0000FF*45. off lub - gasi diodę. Zastosuj zastępuje cały rysunek.", automation: "Do automatyzacji", copy_automation: "Kopiuj automatyzację",
-    motion_tool: "Ruch", legend: "Narzędzie Ruch: dotknij świecącej diody, aby zmienić jej ruch. Oznaczenia:", moving_count: "{moving} w ruchu",
+    motion_tool: "Ruch", legend: "Narzędzie Ruch: kliknij świecącą diodę, aby zmienić jej ruch. Oznaczenia:", moving_count: "{moving} w ruchu",
     motions: {
       still: "Bez ruchu", breathe: "Oddychanie", flash: "Błysk", blink: "Mruganie",
       move_left: "W lewo", move_right: "W prawo", move_up: "W górę", move_down: "W dół",
@@ -103,7 +103,7 @@ const STRINGS = {
     not_supported: "Diese Leuchte kann keine einzelnen LEDs einfärben.",
     waiting: "Warte auf die LED-Anzahl der Leuchte…", unavailable: "Die Leuchte ist nicht verfügbar.",
     confirm_clear: "Alle LEDs ausschalten?",
-    help: "Zum Malen tippen oder ziehen. Tippen auf eine LED, die schon die Pinselfarbe hat, schaltet die LED aus. Rechte Maustaste: Radierer.",
+    help: "Zum Malen klicken oder ziehen. Klicken auf eine LED, die schon die Pinselfarbe hat, schaltet die LED aus. Rechte Maustaste: Radierer.",
     colour: "Farbe", motion: "Bewegung", direction: "Richtung", density: "Dichte", speed: "Geschwindigkeit", shift: "Bild verschieben",
     effects: "Effekte", effect: "Effekt", choose_effect: "Effekt wählen…", show_picture: "Bild anzeigen",
     effect_on: "Effekt: {effect}", no_effects: "Diese Leuchte hat keine Effekte.",
@@ -111,7 +111,7 @@ const STRINGS = {
     pattern: "Muster", pattern_current: "Dieses Bild als Muster", copy_pattern: "Muster kopieren", copied: "Kopiert",
     copy_failed: "Kopieren fehlgeschlagen: Den Text markieren und von Hand kopieren.", pattern_paste: "Muster einfügen", apply_pattern: "Anwenden",
     pattern_help: "Eine Farbe pro LED ab LED 1, etwa #FF0000*15, #0000FF*45. off oder - schaltet eine LED aus. Anwenden ersetzt das ganze Bild.", automation: "Für eine Automatisierung", copy_automation: "Automatisierung kopieren",
-    motion_tool: "Bewegung", legend: "Werkzeug Bewegung: Auf eine leuchtende LED tippen, um ihre Bewegung zu ändern. Zeichen:", moving_count: "{moving} in Bewegung",
+    motion_tool: "Bewegung", legend: "Werkzeug Bewegung: Auf eine leuchtende LED klicken, um ihre Bewegung zu ändern. Zeichen:", moving_count: "{moving} in Bewegung",
     motions: {
       still: "Keine Bewegung", breathe: "Atmen", flash: "Blitzen", blink: "Blinken",
       move_left: "Nach links", move_right: "Nach rechts", move_up: "Nach oben", move_down: "Nach unten",
@@ -127,7 +127,7 @@ const STRINGS = {
     not_supported: "Esta luz no puede pintar LEDs sueltos.",
     waiting: "Esperando el número de LEDs de la luz…", unavailable: "La luz no está disponible.",
     confirm_clear: "¿Apagar todos los LEDs?",
-    help: "Toca o arrastra para pintar. Tocar un LED que ya tiene el color del pincel lo apaga. Botón derecho del ratón: borrador.",
+    help: "Haz clic o arrastra para pintar. Hacer clic en un LED que ya tiene el color del pincel lo apaga. Botón derecho del ratón: borrador.",
     colour: "Color", motion: "Movimiento", direction: "Dirección", density: "Densidad", speed: "Velocidad", shift: "Desplazar dibujo",
     effects: "Efectos", effect: "Efecto", choose_effect: "Elige un efecto…", show_picture: "Mostrar el dibujo",
     effect_on: "Efecto: {effect}", no_effects: "Esta luz no tiene efectos.",
@@ -135,7 +135,7 @@ const STRINGS = {
     pattern: "Patrón", pattern_current: "Este dibujo como patrón", copy_pattern: "Copiar patrón", copied: "Copiado",
     copy_failed: "No se pudo copiar: selecciona el texto y cópialo a mano.", pattern_paste: "Pega un patrón", apply_pattern: "Aplicar",
     pattern_help: "Un color por LED desde el LED 1, por ejemplo #FF0000*15, #0000FF*45. off o - apaga un LED. Aplicar reemplaza todo el dibujo.", automation: "Para una automatización", copy_automation: "Copiar automatización",
-    motion_tool: "Movimiento", legend: "Herramienta Movimiento: toca un LED encendido para cambiar su movimiento. Marcas:", moving_count: "{moving} en movimiento",
+    motion_tool: "Movimiento", legend: "Herramienta Movimiento: haz clic en un LED encendido para cambiar su movimiento. Marcas:", moving_count: "{moving} en movimiento",
     motions: {
       still: "Sin movimiento", breathe: "Respiración", flash: "Destello", blink: "Parpadeo",
       move_left: "Hacia la izquierda", move_right: "Hacia la derecha", move_up: "Hacia arriba", move_down: "Hacia abajo",
@@ -151,7 +151,7 @@ const STRINGS = {
     not_supported: "Cette lumière ne peut pas peindre les LEDs une à une.",
     waiting: "En attente du nombre de LEDs de la lumière…", unavailable: "La lumière est indisponible.",
     confirm_clear: "Éteindre toutes les LEDs ?",
-    help: "Touchez ou glissez pour peindre. Toucher une LED qui a déjà la couleur du pinceau l'éteint. Bouton droit de la souris : gomme.",
+    help: "Cliquez ou glissez pour peindre. Cliquer sur une LED qui a déjà la couleur du pinceau l'éteint. Bouton droit de la souris : gomme.",
     colour: "Couleur", motion: "Mouvement", direction: "Sens", density: "Densité", speed: "Vitesse", shift: "Décaler le dessin",
     effects: "Effets", effect: "Effet", choose_effect: "Choisir un effet…", show_picture: "Afficher le dessin",
     effect_on: "Effet : {effect}", no_effects: "Cette lumière n'a pas d'effets.",
@@ -159,7 +159,7 @@ const STRINGS = {
     pattern: "Motif", pattern_current: "Ce dessin sous forme de motif", copy_pattern: "Copier le motif", copied: "Copié",
     copy_failed: "Copie impossible : sélectionnez le texte et copiez-le à la main.", pattern_paste: "Collez un motif", apply_pattern: "Appliquer",
     pattern_help: "Une couleur par LED à partir de la LED 1, par exemple #FF0000*15, #0000FF*45. off ou - éteint une LED. Appliquer remplace tout le dessin.", automation: "Pour une automatisation", copy_automation: "Copier l'automatisation",
-    motion_tool: "Mouvement", legend: "Outil Mouvement : touchez une LED allumée pour changer son mouvement. Repères :", moving_count: "{moving} en mouvement",
+    motion_tool: "Mouvement", legend: "Outil Mouvement : cliquez sur une LED allumée pour changer son mouvement. Repères :", moving_count: "{moving} en mouvement",
     motions: {
       still: "Aucun mouvement", breathe: "Respiration", flash: "Flash", blink: "Clignotement",
       move_left: "Vers la gauche", move_right: "Vers la droite", move_up: "Vers le haut", move_down: "Vers le bas",
@@ -175,7 +175,7 @@ const STRINGS = {
     not_supported: "Esta luz não consegue pintar LEDs individuais.",
     waiting: "A aguardar o número de LEDs da luz…", unavailable: "A luz está indisponível.",
     confirm_clear: "Desligar todos os LEDs?",
-    help: "Toque ou arraste para pintar. Tocar num LED que já tem a cor do pincel desliga o LED. Botão direito do rato: borracha.",
+    help: "Clique ou arraste para pintar. Clicar num LED que já tem a cor do pincel desliga o LED. Botão direito do rato: borracha.",
     colour: "Cor", motion: "Movimento", direction: "Sentido", density: "Densidade", speed: "Velocidade", shift: "Deslocar desenho",
     effects: "Efeitos", effect: "Efeito", choose_effect: "Escolha um efeito…", show_picture: "Mostrar o desenho",
     effect_on: "Efeito: {effect}", no_effects: "Esta luz não tem efeitos.",
@@ -183,7 +183,7 @@ const STRINGS = {
     pattern: "Padrão", pattern_current: "Este desenho como padrão", copy_pattern: "Copiar padrão", copied: "Copiado",
     copy_failed: "Não foi possível copiar: selecione o texto e copie-o à mão.", pattern_paste: "Cole um padrão", apply_pattern: "Aplicar",
     pattern_help: "Uma cor por LED a partir do LED 1, por exemplo #FF0000*15, #0000FF*45. off ou - desliga um LED. Aplicar substitui todo o desenho.", automation: "Para uma automação", copy_automation: "Copiar automação",
-    motion_tool: "Movimento", legend: "Ferramenta Movimento: toque num LED aceso para mudar o movimento do LED. Marcas:", moving_count: "{moving} em movimento",
+    motion_tool: "Movimento", legend: "Ferramenta Movimento: clique num LED aceso para mudar o movimento do LED. Marcas:", moving_count: "{moving} em movimento",
     motions: {
       still: "Sem movimento", breathe: "Respiração", flash: "Flash", blink: "Piscar",
       move_left: "Para a esquerda", move_right: "Para a direita", move_up: "Para cima", move_down: "Para baixo",
@@ -902,7 +902,17 @@ class IdealLedPaintCard extends HTMLElement {
       });
     }
     for (const button of this._root.querySelectorAll("[data-tab]")) {
-      button.addEventListener("click", () => { this._tab = button.dataset.tab; this._renderTabs(); });
+      button.addEventListener("click", () => {
+        this._tab = button.dataset.tab;
+        // Per-LED motion lights: the Motion tab and the Motion tool go
+        // together, so a click on an LED there changes its motion rather than
+        // painting (or turning off) the LED. Leaving the tab goes back to the brush.
+        if (this._perLed) {
+          if (this._tab === "motion") this._setTool("motion");
+          else if (this._tool === "motion") this._setTool("brush");
+        }
+        this._renderTabs();
+      });
     }
     const motionSelect = this._root.querySelector(".motion select");
     motionSelect.addEventListener("change", () => this._setMotion({ name: motionSelect.value }));
