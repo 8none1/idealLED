@@ -65,6 +65,8 @@ Paint the LEDs one at a time and keep the picture on the light, like the DIY scr
 
 <img src="docs/images/paint-demo.gif" width="340" alt="Painting a curtain with the iDeal LED paint card">
 
+The paint card started life in the sister integration [LEDnetWF BLE](https://github.com/8none1/lednetwf_ble), where [iceludek](https://github.com/iceludek) (Wojciech Górecki) built per-LED painting and the card in [lednetwf_ble#173](https://github.com/8none1/lednetwf_ble/pull/173).  This card is a port of that work.  Thank you!
+
 ### The paint card
 
 **Adding the card**
@@ -334,6 +336,11 @@ logger:
 ```
 
 > **Note:** Enabling `bleak` debug logging can produce a large volume of logs. Only enable it when specifically troubleshooting Bluetooth connectivity issues.
+
+## Thanks
+
+- [iceludek](https://github.com/iceludek) (Wojciech Górecki), whose paint card for [LEDnetWF BLE](https://github.com/8none1/lednetwf_ble/pull/173) is the basis of the pixel painting card here.
+- Everyone who has sent logs, captures and test results in the issues.
 
 ## Other projects that might be of interest
 
