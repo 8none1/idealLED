@@ -465,7 +465,8 @@ def type2_bulk_runs(
 
 def type2_bulk_frames(runs: list[bytes], mtu: int | None) -> list[bytearray]:
     """Frames for ...960a: [data bytes + 1][index][whole runs], zero padded."""
-    per_frame = TYPE2_BULK_RUNS_LARGE if (mtu or 23) >= 100 else TYPE2_BULK_RUNS_SMALL
+    # A write carries at most MTU - 3 bytes; the large frame is 100
+    per_frame = TYPE2_BULK_RUNS_LARGE if (mtu or 23) - 3 >= 100 else TYPE2_BULK_RUNS_SMALL
     size = per_frame * TYPE2_RUN_BYTES
     frames = []
     for index, start in enumerate(range(0, len(runs), per_frame)):

@@ -356,7 +356,10 @@ async def ws_paint_update(
     try:
         # paint_leds takes the light's command lock
         ok = await device.paint_leds(
-            changes, full=msg["full"], replace=replace, motion=motion, led_motions=led_motions
+            changes, full=msg["full"], replace=replace, motion=motion, led_motions=led_motions,
+            # A motion name from the card is the whole picture's (the card
+            # sends none on per-LED lights, only the speed)
+            all_motion=msg.get("motion", {}).get("name") if device.per_led_motion else None,
         )
     except Exception as err:  # noqa: BLE001 - reported to the card
         _LOGGER.debug("%s: paint update failed: %s", device.name, err)

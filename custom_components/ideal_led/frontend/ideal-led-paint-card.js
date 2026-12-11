@@ -448,6 +448,8 @@ class IdealLedPaintCard extends HTMLElement {
     // A colour-only change on top of an unsent motion change keeps that motion.
     const queued = this._pending.get(led);
     if (value && value.length < 4 && queued && queued.length > 3) value = [...value, queued[3]];
+    // Erased then repainted before the send: the LED was off, so it starts still.
+    else if (value && value.length < 4 && this._perLed && this._pending.has(led) && queued === null) value = [...value, "still"];
     this._pending.set(led, value);
     this._schedule();
     this._draw();

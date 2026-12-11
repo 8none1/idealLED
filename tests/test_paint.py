@@ -60,6 +60,8 @@ def test_type2_bulk_runs_and_frames():
     assert [f[0] for f in small] == [15, 15] and all(len(f) == 16 for f in small)
     assert small[1][1] == 1 and small[1][2:9] == runs[2]
     large = paint.type2_bulk_frames(runs, 247)
+    # MTU 100 carries 97 bytes per write: still small frames
+    assert len(paint.type2_bulk_frames(runs, 100)[0]) == 16
     assert len(large) == 1 and large[0][0] == 29 and len(large[0]) == 100
     assert paint.type2_bulk_start_packet(2).hex(" ") == "04 44 4f 4f 54 02" + " 00" * 10
     assert paint.type2_bulk_show_packet()[1:9] == b"DTARTCY\x01"

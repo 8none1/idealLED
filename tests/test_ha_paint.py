@@ -282,13 +282,19 @@ async def test_type2_without_bulk_or_acks_falls_back(hass, light_entity):
         names = [n for n in fake.names() if n != "TURN"]
         assert names[0] == "DOOT" and names[1] == "DEN" and names[-1] == "DSTOP"
         assert len(fake.cmd_packets(b"DOOD")) == 30
-        # Not tried again
+        # One miss could be a weak link: tried again, and after a second miss not any more
         fake.clear()
         await hass.services.async_call(
             DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#00FF00*30"},
             blocking=True,
         )
-        assert "DOOT" not in fake.names()
+        assert "DOOT" in fake.names()
+        fake.clear()
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#0000FF*30"},
+            blocking=True,
+        )
+        assert "DOOT" not in fake.names() and len(fake.cmd_packets(b"DOOD")) == 30
     finally:
         _stop(patches)
 
@@ -520,7 +526,8 @@ async def test_picture_restored_from_storage(hass, hass_storage, light_entity):
     entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
     try:
         assert instance.paint_pixels == {1: (0, 100, 100), 2: (0, 100, 50)}
-        assert instance.paint_motion.name == "flash" and instance.paint_motion.speed == 40
+        assert instance.paint_led_motions == {1: "flash", 2: "flash"}
+        assert instance.paint_motion.speed == 40
         # Nothing is sent until asked
         assert not fake.cmd_packets(b"DOOD")
         assert "Picture" in hass.states.get(light_entity).attributes["effect_list"]
@@ -535,5 +542,83 @@ async def test_corrupt_storage_starts_empty(hass, hass_storage, light_entity):
     try:
         assert instance.paint_pixels == {}
         assert hass.states.get(light_entity) is not None
+    finally:
+        _stop(patches)
+
+
+async def test_repeated_whole_picture_motion(hass, light_entity):
+    """set_paint_motion with the same name again still reaches every LED."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        await hass.services.async_call(
+            DOMAIN, "paint_leds",
+            {"entity_id": light_entity, "leds": "1-3", "rgb_color": [0, 255, 0], "motion": "breathe"},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "still"}, blocking=True,
+        )
+        assert instance.paint_led_motions == {}
+        await hass.services.async_call(
+            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "flash"}, blocking=True,
+        )
+        await hass.services.async_call(
+            DOMAIN, "paint_leds",
+            {"entity_id": light_entity, "leds": "2", "rgb_color": [0, 255, 0], "motion": "still"},
+            blocking=True,
+        )
+        fake.clear()
+        await hass.services.async_call(
+            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "flash"}, blocking=True,
+        )
+        assert instance.paint_led_motions == {1: "flash", 2: "flash", 3: "flash"}
+        assert fake.bulk_runs()[0][5] == 0
+        # The card's speed-only change leaves the motions alone
+        instance_motions = instance.paint_led_motions
+        assert await instance.paint_leds({}, motion=instance.updated_paint_motion({"speed": 10}))
+        assert instance.paint_led_motions == instance_motions
+    finally:
+        _stop(patches)
+
+
+async def test_bulk_failure_after_dootok_falls_back(hass, light_entity):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    original = fake.write_colour
+
+    async def broken(data):  # frames get no DOOTREOK
+        fake.writes.append(("col", bytes(data)))
+
+    fake.write_colour = broken
+    try:
+        for _ in range(2):
+            with pytest.raises(Exception):
+                await hass.services.async_call(
+                    DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#FF0000*30"},
+                    blocking=True,
+                )
+        fake.write_colour = original
+        fake.clear()
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#FF0000*30"},
+            blocking=True,
+        )
+        assert "DOOT" not in fake.names() and fake.names()[0] == "DEN"
+    finally:
+        _stop(patches)
+
+
+async def test_old_stored_whole_picture_motion_migrates(hass, hass_storage, light_entity):
+    hass_storage["ideal_led.paint"] = {
+        "version": 1,
+        "key": "ideal_led.paint",
+        "data": {MAC: {"pixels": [[1, 0, 100, 100], [3, 0, 100, 50]], "motion": {"name": "flash", "speed": 40}}},
+    }
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert instance.paint_led_motions == {1: "flash", 3: "flash"}
+        assert instance.paint_motion.name == "still" and instance.paint_motion.speed == 40
     finally:
         _stop(patches)

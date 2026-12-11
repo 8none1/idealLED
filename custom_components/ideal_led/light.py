@@ -153,7 +153,7 @@ async def _async_set_paint_motion(entity: LightEntity, call: ServiceCall) -> Non
     except ValueError as err:
         # For example a motion this kind of light does not have
         raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
-    ok = await instance.paint_leds({}, motion=motion)
+    ok = await instance.paint_leds({}, motion=motion, all_motion=call.data.get("motion"))
     # The picture changed even if the send failed
     entity.async_write_ha_state()
     if not ok:
