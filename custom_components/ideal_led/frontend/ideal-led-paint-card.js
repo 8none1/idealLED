@@ -63,7 +63,7 @@ const STRINGS = {
     pattern: "Pattern", pattern_current: "This picture as a pattern", copy_pattern: "Copy pattern", copied: "Copied",
     copy_failed: "Could not copy: select the text and copy it by hand.", pattern_paste: "Paste a pattern", apply_pattern: "Apply",
     pattern_help: "One colour per LED from LED 1, such as #FF0000*15, #0000FF*45. off or - turns an LED off. Apply replaces the whole picture.", automation: "For an automation", copy_automation: "Copy automation",
-    motion_tool: "Motion", legend: "Motion tool: click a lit LED to change its motion. Marks:", moving_count: "{moving} moving",
+    motion_tool: "Pixel effect", legend: "Pixel effect: click a lit LED to change its motion. Marks:", moving_count: "{moving} moving",
     motions: {
       still: "No motion", breathe: "Breathe", flash: "Flash", blink: "Blink",
       move_left: "Move left", move_right: "Move right", move_up: "Move up", move_down: "Move down",
@@ -87,7 +87,7 @@ const STRINGS = {
     pattern: "Wzór", pattern_current: "Ten rysunek jako wzór", copy_pattern: "Kopiuj wzór", copied: "Skopiowano",
     copy_failed: "Nie udało się skopiować: zaznacz tekst i skopiuj go ręcznie.", pattern_paste: "Wklej wzór", apply_pattern: "Zastosuj",
     pattern_help: "Jeden kolor na diodę od diody 1, np. #FF0000*15, #0000FF*45. off lub - gasi diodę. Zastosuj zastępuje cały rysunek.", automation: "Do automatyzacji", copy_automation: "Kopiuj automatyzację",
-    motion_tool: "Ruch", legend: "Narzędzie Ruch: kliknij świecącą diodę, aby zmienić jej ruch. Oznaczenia:", moving_count: "{moving} w ruchu",
+    motion_tool: "Efekt piksela", legend: "Efekt piksela: kliknij świecącą diodę, aby zmienić jej ruch. Oznaczenia:", moving_count: "{moving} w ruchu",
     motions: {
       still: "Bez ruchu", breathe: "Oddychanie", flash: "Błysk", blink: "Mruganie",
       move_left: "W lewo", move_right: "W prawo", move_up: "W górę", move_down: "W dół",
@@ -111,7 +111,7 @@ const STRINGS = {
     pattern: "Muster", pattern_current: "Dieses Bild als Muster", copy_pattern: "Muster kopieren", copied: "Kopiert",
     copy_failed: "Kopieren fehlgeschlagen: Den Text markieren und von Hand kopieren.", pattern_paste: "Muster einfügen", apply_pattern: "Anwenden",
     pattern_help: "Eine Farbe pro LED ab LED 1, etwa #FF0000*15, #0000FF*45. off oder - schaltet eine LED aus. Anwenden ersetzt das ganze Bild.", automation: "Für eine Automatisierung", copy_automation: "Automatisierung kopieren",
-    motion_tool: "Bewegung", legend: "Werkzeug Bewegung: Auf eine leuchtende LED klicken, um ihre Bewegung zu ändern. Zeichen:", moving_count: "{moving} in Bewegung",
+    motion_tool: "Pixel-Effekt", legend: "Pixel-Effekt: Auf eine leuchtende LED klicken, um ihre Bewegung zu ändern. Zeichen:", moving_count: "{moving} in Bewegung",
     motions: {
       still: "Keine Bewegung", breathe: "Atmen", flash: "Blitzen", blink: "Blinken",
       move_left: "Nach links", move_right: "Nach rechts", move_up: "Nach oben", move_down: "Nach unten",
@@ -135,7 +135,7 @@ const STRINGS = {
     pattern: "Patrón", pattern_current: "Este dibujo como patrón", copy_pattern: "Copiar patrón", copied: "Copiado",
     copy_failed: "No se pudo copiar: selecciona el texto y cópialo a mano.", pattern_paste: "Pega un patrón", apply_pattern: "Aplicar",
     pattern_help: "Un color por LED desde el LED 1, por ejemplo #FF0000*15, #0000FF*45. off o - apaga un LED. Aplicar reemplaza todo el dibujo.", automation: "Para una automatización", copy_automation: "Copiar automatización",
-    motion_tool: "Movimiento", legend: "Herramienta Movimiento: haz clic en un LED encendido para cambiar su movimiento. Marcas:", moving_count: "{moving} en movimiento",
+    motion_tool: "Efecto de píxel", legend: "Efecto de píxel: haz clic en un LED encendido para cambiar su movimiento. Marcas:", moving_count: "{moving} en movimiento",
     motions: {
       still: "Sin movimiento", breathe: "Respiración", flash: "Destello", blink: "Parpadeo",
       move_left: "Hacia la izquierda", move_right: "Hacia la derecha", move_up: "Hacia arriba", move_down: "Hacia abajo",
@@ -159,7 +159,7 @@ const STRINGS = {
     pattern: "Motif", pattern_current: "Ce dessin sous forme de motif", copy_pattern: "Copier le motif", copied: "Copié",
     copy_failed: "Copie impossible : sélectionnez le texte et copiez-le à la main.", pattern_paste: "Collez un motif", apply_pattern: "Appliquer",
     pattern_help: "Une couleur par LED à partir de la LED 1, par exemple #FF0000*15, #0000FF*45. off ou - éteint une LED. Appliquer remplace tout le dessin.", automation: "Pour une automatisation", copy_automation: "Copier l'automatisation",
-    motion_tool: "Mouvement", legend: "Outil Mouvement : cliquez sur une LED allumée pour changer son mouvement. Repères :", moving_count: "{moving} en mouvement",
+    motion_tool: "Effet de pixel", legend: "Effet de pixel : cliquez sur une LED allumée pour changer son mouvement. Repères :", moving_count: "{moving} en mouvement",
     motions: {
       still: "Aucun mouvement", breathe: "Respiration", flash: "Flash", blink: "Clignotement",
       move_left: "Vers la gauche", move_right: "Vers la droite", move_up: "Vers le haut", move_down: "Vers le bas",
@@ -183,7 +183,7 @@ const STRINGS = {
     pattern: "Padrão", pattern_current: "Este desenho como padrão", copy_pattern: "Copiar padrão", copied: "Copiado",
     copy_failed: "Não foi possível copiar: selecione o texto e copie-o à mão.", pattern_paste: "Cole um padrão", apply_pattern: "Aplicar",
     pattern_help: "Uma cor por LED a partir do LED 1, por exemplo #FF0000*15, #0000FF*45. off ou - desliga um LED. Aplicar substitui todo o desenho.", automation: "Para uma automação", copy_automation: "Copiar automação",
-    motion_tool: "Movimento", legend: "Ferramenta Movimento: clique num LED aceso para mudar o movimento do LED. Marcas:", moving_count: "{moving} em movimento",
+    motion_tool: "Efeito de píxel", legend: "Efeito de píxel: clique num LED aceso para mudar o movimento do LED. Marcas:", moving_count: "{moving} em movimento",
     motions: {
       still: "Sem movimento", breathe: "Respiração", flash: "Flash", blink: "Piscar",
       move_left: "Para a esquerda", move_right: "Para a direita", move_up: "Para cima", move_down: "Para baixo",
