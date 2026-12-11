@@ -13,12 +13,19 @@ from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_HS_COLOR,
     ATTR_EFFECT,
+    EFFECT_OFF,
+    ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
 )
 from homeassistant.util.color import match_max_scale
 from homeassistant.helpers import device_registry
+from homeassistant.helpers import entity_platform
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from . import paint, pattern
 
 LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({vol.Required(CONF_MAC): cv.string})
@@ -37,9 +44,139 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
             config_entry.data.get("name", "unknown"),
             err
         )
-    async_add_devices(
-        [IDEALLEDLight(instance, config_entry.data["name"], config_entry.entry_id)]
+    entities = [IDEALLEDLight(instance, config_entry.data["name"], config_entry.entry_id)]
+    # TYPE2 lights have two-colour styles (the "Style" effects); the second
+    # colour gets its own light, available only while a style is showing.
+    if instance.supports_styles:
+        entities.append(
+            IDEALLEDSecondColourLight(instance, config_entry.data["name"], config_entry.entry_id)
+        )
+    async_add_devices(entities)
+
+    # Pixel painting actions (paint.py, paint_device.py).  The paint card uses
+    # the websocket commands in paint_api.py instead.  Documented in README.md.
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(SERVICE_PAINT_LEDS, PAINT_LEDS_FIELDS, _async_paint_leds)
+    platform.async_register_entity_service(
+        SERVICE_SET_PAINT_MOTION, SET_PAINT_MOTION_FIELDS, _async_set_paint_motion
     )
+    platform.async_register_entity_service(
+        SERVICE_SET_PAINT_PATTERN, SET_PAINT_PATTERN_FIELDS, _async_set_paint_pattern
+    )
+
+
+SERVICE_PAINT_LEDS = "paint_leds"
+SERVICE_SET_PAINT_MOTION = "set_paint_motion"
+SERVICE_SET_PAINT_PATTERN = "set_paint_pattern"
+
+PAINT_LEDS_FIELDS = {
+    # Checked against the LED count in the handler (paint.parse_leds)
+    vol.Optional("leds"): vol.Any(int, str, list),
+    vol.Exclusive(ATTR_RGB_COLOR, "colour"): vol.All(
+        cv.ensure_list, vol.Length(min=3, max=3), [cv.byte], vol.Coerce(tuple)
+    ),
+    vol.Exclusive(ATTR_HS_COLOR, "colour"): vol.All(
+        cv.ensure_list,
+        vol.ExactSequence((
+            vol.All(vol.Coerce(float), vol.Range(min=0, max=360)),
+            vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        )),
+        vol.Coerce(tuple),
+    ),
+    vol.Optional(ATTR_BRIGHTNESS, default=255): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+    vol.Optional("erase", default=False): cv.boolean,
+    vol.Optional("replace", default=False): cv.boolean,
+    # Strips and curtains: the motion of these LEDs (still, breathe, flash)
+    vol.Optional("motion"): vol.In(list(paint.TYPE2_MOTIONS)),
+}
+
+SET_PAINT_MOTION_FIELDS = {
+    vol.Optional("motion"): vol.In(paint.ALL_MOTION_NAMES),
+    vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+}
+
+SET_PAINT_PATTERN_FIELDS = {
+    # Checked against the LED count in the handler.  Empty turns every LED off.
+    vol.Required("pattern"): vol.Any(
+        None, vol.All(cv.string, vol.Length(max=pattern.MAX_PATTERN_LENGTH))
+    ),
+}
+
+
+def _paint_instance(entity: LightEntity, service: str) -> IDEALLEDInstance:
+    instance = getattr(entity, "_instance", None)
+    if not isinstance(entity, IDEALLEDLight) or instance is None or not instance.supports_paint:
+        raise ServiceValidationError(f"{entity.entity_id} can't be painted ({service})")
+    if not instance.paint_led_count:
+        raise ServiceValidationError(f"The LED count of {entity.entity_id} is not known")
+    return instance
+
+
+async def _async_paint_leds(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.paint_leds: one colour on chosen LEDs."""
+    instance = _paint_instance(entity, SERVICE_PAINT_LEDS)
+    data = call.data
+    if data["erase"]:
+        colour = None
+    elif ATTR_RGB_COLOR in data:
+        colour = paint.colour_from_rgb(data[ATTR_RGB_COLOR], data[ATTR_BRIGHTNESS])
+    elif ATTR_HS_COLOR in data:
+        colour = paint.colour_from_hs(data[ATTR_HS_COLOR], data[ATTR_BRIGHTNESS])
+    else:
+        raise ServiceValidationError("paint_leds needs rgb_color or hs_color, or erase: true")
+    try:
+        leds = paint.parse_leds(data.get("leds"), instance.paint_led_count)
+    except ValueError as err:
+        raise ServiceValidationError(f"leds: {err}") from err
+    led_motions = {}
+    if "motion" in data and colour is not None:
+        led_motions = {led: data["motion"] for led in leds}
+        try:
+            instance.check_led_motions(led_motions)
+        except ValueError as err:
+            raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
+    ok = await instance.paint_leds(
+        {led: colour for led in leds}, replace=data["replace"], led_motions=led_motions
+    )
+    # The picture changed even if the send failed
+    entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Painting LEDs on {entity.entity_id} failed")
+
+
+async def _async_set_paint_motion(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.set_paint_motion: how the picture animates."""
+    instance = _paint_instance(entity, SERVICE_SET_PAINT_MOTION)
+    try:
+        motion = instance.updated_paint_motion(
+            {"name": call.data.get("motion"), "speed": call.data.get("speed")}
+        )
+    except ValueError as err:
+        # For example a motion this kind of light does not have
+        raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
+    ok = await instance.paint_leds({}, motion=motion, all_motion=call.data.get("motion"))
+    # The picture changed even if the send failed
+    entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Setting the paint motion on {entity.entity_id} failed")
+
+
+async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> None:
+    """ideal_led.set_paint_pattern: a whole picture from a pattern string."""
+    instance = _paint_instance(entity, SERVICE_SET_PAINT_PATTERN)
+    try:
+        changes, led_motions = pattern.parse_pattern_with_motions(
+            call.data.get("pattern") or "", instance.paint_led_count
+        )
+        instance.check_led_motions(led_motions)
+        led_motions = paint.pattern_led_motions(changes, led_motions, instance.per_led_motion)
+    except ValueError as err:
+        raise ServiceValidationError(f"pattern: {err}") from err
+    ok = await instance.paint_leds(changes, replace=True, led_motions=led_motions)
+    # The picture changed even if the send failed
+    entity.async_write_ha_state()
+    if not ok:
+        raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
 
 
 class IDEALLEDLight(LightEntity):
@@ -85,7 +222,9 @@ class IDEALLEDLight(LightEntity):
 
     @property
     def effect(self):
-        return self._instance._effect
+        # HA's "off" when no effect is showing, so the effect list can offer
+        # it as the way back to a plain colour.
+        return self._instance._effect or EFFECT_OFF
 
     @property
     def supported_features(self) -> int:
@@ -132,11 +271,13 @@ class IDEALLEDLight(LightEntity):
                 (device_registry.CONNECTION_BLUETOOTH, self._instance.mac.upper()),
             },
             model=self._instance._model,
-            sw_version=self.firmware_version
+            sw_version=self.firmware_version,
+            # Only set when known, so a missing advert never blanks the device
+            # page.  Passed to the constructor: HA warns about setting keys on a
+            # DeviceInfo afterwards (seen in issue #62's log).
+            **({"hw_version": self._instance.advert_device_type}
+               if self._instance.advert_device_type else {}),
         )
-        # Only set when known, so a missing advert never blanks the device page
-        if self._instance.advert_device_type:
-            info["hw_version"] = self._instance.advert_device_type
         return info
 
     @property
@@ -144,39 +285,42 @@ class IDEALLEDLight(LightEntity):
         return False
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
-        if not self.is_on:
-            await self._instance.turn_on()
+        # Serialised with pixel painting (paint_device.py), which takes the same lock
+        async with self._instance.command_lock:
+            LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
+            if not self.is_on:
+                await self._instance.turn_on()
                 
-        if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:
-            # Only brightness changed
-            LOGGER.debug(f"Only setting brightness: {kwargs[ATTR_BRIGHTNESS]}")
-            await self._instance.set_brightness(kwargs[ATTR_BRIGHTNESS])
+            if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:
+                # Only brightness changed
+                LOGGER.debug(f"Only setting brightness: {kwargs[ATTR_BRIGHTNESS]}")
+                await self._instance.set_brightness(kwargs[ATTR_BRIGHTNESS])
                
-        # if ATTR_RGB_COLOR in kwargs:
-        #     if kwargs[ATTR_RGB_COLOR] != self.rgb_color:
-        #         self._effect = None
-        #         bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness_pct
-        #         await self._instance.set_rgb_color(kwargs[ATTR_RGB_COLOR], bri)
+            # if ATTR_RGB_COLOR in kwargs:
+            #     if kwargs[ATTR_RGB_COLOR] != self.rgb_color:
+            #         self._effect = None
+            #         bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness_pct
+            #         await self._instance.set_rgb_color(kwargs[ATTR_RGB_COLOR], bri)
         
-        # Always send the colour or effect, even when it matches what HA has
-        # cached.  The light can change without HA knowing (the app, the
-        # controller's own buttons or mic mode), and a same-colour turn_on is
-        # how a user or automation repaints it (issue #57).
-        if ATTR_HS_COLOR in kwargs:
-            self._effect = None
-            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-            LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
-            await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
+            # Always send the colour or effect, even when it matches what HA has
+            # cached.  The light can change without HA knowing (the app, the
+            # controller's own buttons or mic mode), and a same-colour turn_on is
+            # how a user or automation repaints it (issue #57).
+            if ATTR_HS_COLOR in kwargs:
+                self._effect = None
+                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+                LOGGER.debug(f"Setting color: {kwargs[ATTR_HS_COLOR]}. Brightness: {bri}")
+                await self._instance.set_rgb_color(kwargs[ATTR_HS_COLOR], bri)
 
-        if ATTR_EFFECT in kwargs:
-            self._effect = kwargs[ATTR_EFFECT]
-            bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
-            await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
+            if ATTR_EFFECT in kwargs:
+                self._effect = kwargs[ATTR_EFFECT]
+                bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
+                await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._instance.turn_off()
+        async with self._instance.command_lock:
+            await self._instance.turn_off()
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
@@ -187,6 +331,66 @@ class IDEALLEDLight(LightEntity):
     def light_local_callback(self):
         self.async_write_ha_state()
 
+    async def async_added_to_hass(self) -> None:
+        # Refresh when the second colour light changes the effect state
+        self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+
     async def update_ha_state(self) -> None:
         await self._instance.update()
+        self.async_write_ha_state()
+
+
+class IDEALLEDSecondColourLight(LightEntity):
+    """Colour 2 of the TYPE2 two-colour styles ("Style 01" to "Style 10").
+
+    The app gives every style two colours.  The main light's colour is colour
+    1; this light sets colour 2.  It is only available while a style is
+    showing, like the background colour light in lednetwf_ble.  Turning it
+    off sends black as colour 2.  Brightness follows the main light, because
+    the device takes one brightness for both colours.
+    """
+
+    _attr_icon = "mdi:palette-swatch-variant"
+    _attr_supported_color_modes = {ColorMode.HS}
+    _attr_color_mode = ColorMode.HS
+    _attr_should_poll = False
+
+    def __init__(self, instance: IDEALLEDInstance, name: str, entry_id: str) -> None:
+        self._instance = instance
+        self._entry_id = entry_id
+        self._attr_name = f"{name} Second colour"
+        self._attr_unique_id = f"{instance.mac}_second_colour"
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        # No name: links to the device made by the main light
+        return DeviceInfo(identifiers={(DOMAIN, self._instance.mac)})
+
+    @property
+    def available(self) -> bool:
+        return self._instance.style_active
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._instance.is_on) and self._instance.second_is_on
+
+    @property
+    def brightness(self):
+        return self._instance.brightness
+
+    @property
+    def hs_color(self):
+        return self._instance.second_hs_color
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        async with self._instance.command_lock:
+            await self._instance.set_second_colour(kwargs.get(ATTR_HS_COLOR), on=True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        async with self._instance.command_lock:
+            await self._instance.set_second_colour(on=False)
         self.async_write_ha_state()

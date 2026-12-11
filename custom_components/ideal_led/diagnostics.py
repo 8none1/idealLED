@@ -27,9 +27,19 @@ async def async_get_config_entry_diagnostics(
         # Set when the options form forces a command set (#62)
         "command_type_forced": instance._forced_command_type is not None,
         "command_type_detected": instance._auto_command_type,
+        # What the firmware string alone picks; the advert wins if it is known
+        "command_type_firmware": instance._firmware_command_type,
         "advert": instance.advert,
-        # Shadow mode: what the candidate advert mapping would have picked
         "advert_suggested_command_type": instance.advert_suggested_command_type,
         "advert_comparison": instance.advert_comparison,
         "options": dict(entry.options),
+        # Pixel painting: what the paint card is told about this light
+        "paint": {
+            "supported": instance.supports_paint,
+            "led_count": instance.paint_led_count,
+            "grid": instance.paint_grid,
+            "painted_leds": len(instance.paint_pixels),
+            "motion": instance.paint_motion.to_dict(),
+            "picture_showing": instance.picture_showing,
+        },
     }

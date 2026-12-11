@@ -11,8 +11,13 @@ DEFAULT_GAMMA = 1.0  # 1.0 = no correction (send the plain HS->RGB value)
 # string.  Only for testing, when asked to in a GitHub issue (#62).  "auto"
 # keeps the normal detection.
 CONF_COMMAND_SET = "command_set"
+# Pixel painting: LED count of a TYPE2 light, 0 = from the advert (or 100)
+CONF_PAINT_LED_COUNT = "paint_led_count"
 COMMAND_SET_AUTO = "auto"
-COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2"]
+# TYPE2_LEGACY: the TYPE2 packets as sent up to 0.0.13.2 (5-bit colours, no
+# colour list framing or acks).  Kept as a way back in case the app-accurate
+# TYPE2 in 0.0.14 misbehaves on a device we haven't seen.
+COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2", "TYPE2_LEGACY"]
 
 COMMAND_BYTES = {
     "TYPE1" : {
@@ -22,10 +27,31 @@ COMMAND_BYTES = {
         "red_offset" :     6,
         "green_offset" :   5,
         "blue_offset" :    7,
-        "effects_bytes" :  bytearray.fromhex("06 4C 49 47 48 54 0C 00 00 00 00 00 00 00 00 00"),
-        "effect_offset" :  5,
+        # Effects are EFF frames (see write_colour_data_type1).  Up to 0.0.13 a
+        # fixed "06 LIGHT 0C" was sent first as the "effect command", which
+        # set every TYPE1 effect to 12% brightness (issue #51).
+        # Brightness and speed, as sent by the ideal LED+ app (issue #51, ULK curtain)
+        #   06 LIGHT v  -> brightness, v = 1-100, COLO stays at full value
+        #   06 SPEED v  -> effect speed, v = 0-100, the app follows it with LIGHT v
+        "light_bytes" :    bytearray.fromhex("06 4C 49 47 48 54 64 00 00 00 00 00 00 00 00 00"),
+        "light_offset" :   6,
+        "speed_bytes" :    bytearray.fromhex("06 53 50 45 45 44 32 00 00 00 00 00 00 00 00 00"),
+        "speed_offset" :   6,
     },
+    # The smartlights protocol in the ideal LED+ app (com.winkison.ledlight
+    # 3.1.7, package com.winkison.smartlights), see app_protocol.md.
+    # set_rgb_color and set_effect fill in every field; these are templates.
+    #   TURN  05 'TURN' on
+    #   SGLS  0F 'SGLS' style dir 64 speed r1 g1 b1 r2 g2 b2 brightness%
+    #   MULT  0A 'MULT' effect dir 64 speed colours brightness%
     "TYPE2" : {
+        "turn_on_bytes"  : bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00"),
+        "turn_off_bytes" : bytearray.fromhex("05 54 55 52 4E 00 00 00 00 00 00 00 00 00 00 00"),
+        "rgb_bytes" :      bytearray.fromhex("0F 53 47 4C 53 00 00 64 32 00 00 00 00 00 00 64"),
+        "effects_bytes" :  bytearray.fromhex("0A 4D 55 4C 54 01 00 64 32 07 64 00 00 00 00 00"),
+    },
+    # TYPE2 as sent up to 0.0.13.2.  Options form only, see COMMAND_SET_CHOICES.
+    "TYPE2_LEGACY" : {
         "turn_on_bytes"  : bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00"),
         "turn_off_bytes" : bytearray.fromhex("05 54 55 52 4E 00 00 00 00 00 00 00 00 00 00 00"),
         "rgb_bytes" :      bytearray.fromhex("0F 53 47 4C 53 00 00 64 50 1F 00 00 1F 00 00 32"),
@@ -34,8 +60,31 @@ COMMAND_BYTES = {
         "blue_offset" :    11,
         "effects_bytes" :  bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00"),
         "effect_offset" :  5,
-    }
+    },
 }
+
+# Effects, by command family.  HA effect name -> the id the device takes.
+#
+# TYPE1 (EFF frames): the app (ledlight LightEffectsActivity) offers 11
+# effects, modes 1-8 and 10-12; it never sends mode 9.  Up to 0.0.13 HA
+# offered modes 1-10, so "Effect 09" sent the mode the app skips and modes
+# 11 and 12 were missing.  The names match the mode number.
+#
+# TYPE2 (MULT): the app offers 10 effects, ids 0-9, and never sends 10 or
+# above.  Up to 0.0.13 HA sent ids 1-10, so "Effect 10" sent an id the app
+# never uses (#62: some effects freeze the strip).  Effects 01-09 keep the
+# ids they always had, so automations still show the same pattern, and
+# "Effect 10" now sends id 0, the one HA never sent.
+EFFECTS_TYPE1 = {f"Effect {i:02d}": i for i in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12)}
+EFFECTS_TYPE2 = {f"Effect {i:02d}": i for i in range(1, 10)} | {"Effect 10": 0}
+# TYPE2_LEGACY keeps the old list and ids
+EFFECTS_TYPE2_LEGACY = {f"Effect {i:02d}": i for i in range(1, 11)}
+
+# TYPE2 static styles (SGLS byte 5).  The app has 10, each with two colours
+# and no names, only animated tiles.  Style 01 with both colours the same is a
+# plain colour, which is what a colour change sends.  The second colour comes
+# from the "Second colour" light entity.
+STYLES_TYPE2 = {f"Style {i:02d}": i - 1 for i in range(1, 11)}
 
 # Bluetooth local name prefixes of supported controllers.  Keep in sync with
 # the "bluetooth" matchers in manifest.json (HA reads those for discovery).
@@ -44,9 +93,11 @@ NAME_PREFIXES = ("ISP-", "IDL-", "ULK-")
 
 # Model (the last part of the firmware string) -> command type.
 #   - issue #51: R002-11 (firmware TR2312R002-11, the ULK- curtain) is TYPE1
+#   - issue #62: R002-4 (firmware TR2212R002-4, ISP- pixel strips) is TYPE2.
+#     The app's capture shows the strip acking MULT and SGLS (MULTOK, SGLSOK).
 COMMAND_LOOKUP = {
     "TYPE1" : ['R002-11', 'R002-15', 'R003-01', 'R004-01', 'R005-03'],
-    "TYPE2" : ['R011-04', 'R012-01']
+    "TYPE2" : ['R011-04', 'R012-01', 'R002-4']
 }
 
 # Some newer hardware batches report the same short model string as older
@@ -70,27 +121,55 @@ UNKNOWN_FIRMWARE = ("unknown", "0.0.1")
 FIRMWARE_READ_ATTEMPTS = 3
 
 # Advertisement manufacturer data (issue #48).  The ideal LED+ app ignores the
-# firmware string and picks the device family from the advert instead:
-# company id 0x5254 ("TR"), data starting 00 61, then a device type byte
-# (0x0d = the 20x20 "curtain" Christmas tree, which speaks TYPE1).
-# REPORT ONLY for now: this is surfaced on the device page and in diagnostics
-# to collect data from more devices, and does NOT affect TYPE1/TYPE2 choice.
+# firmware string and picks the device family from the advert instead
+# (baselib BleConfig.getDeviceType / BleManager.setDevieType): company id
+# 0x5254 ("TR"), data starting 00 61, then a device type byte.
 ADVERT_COMPANY_ID = 0x5254
 ADVERT_DATA_PREFIX = bytes([0x00, 0x61])
 ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
+# Also in the data after the company id (the app's BleConfig, AD offset - 3):
+# [6] "new device" flag (>= 1: the advert carries the LED count),
+# [8:10] LED count, [10:12] LEDs per segment, both big-endian.
+ADVERT_NEW_DEVICE_INDEX = 6
+ADVERT_LED_COUNT_INDEX = 8
+ADVERT_SEGMENT_LEDS_INDEX = 10
+# The app's second advert format (BleConfig.matchProduct2, "AiTURE"): company
+# id 0x05d6, data starting 'AT'.  It has no device type byte; the app drives
+# these lights as smartlights (ConnectDialog forces product type 3), so TYPE2.
+# No user has reported one yet.
+ADVERT_AT_COMPANY_ID = 0x05D6
+ADVERT_AT_DATA_PREFIX = b"AT"
 
-# Candidate advert device type -> command type mapping, built from user
-# reports.  SHADOW MODE: this is only compared against the firmware based
-# choice and the result is logged / put in diagnostics, so we can see whether
-# an advert based choice would have been right.  It does NOT change which
-# command set is used.  Only add types that a user has confirmed working.
-#   - issue #48: 0x0d, 20x20 "curtain" Christmas tree, TYPE1
-#   - issue #51: 0x18, ULK- 2 m x 2 m curtain (TR2312R002-11), TYPE1
-#   - 0x10, ISP- strip (TR2211R005-01) and ISP- curtain (TR2309R012-01),
-#     both TYPE2, tested on the maintainer's own devices
-#   - issue #57: 0x10, ISP- 50 bulb garland (TR2309R012-01), TYPE2
+# Discovery (issue #62).  The app finds lights by the advert manufacturer data
+# above, never by name: its name filter list comes from the vendor's server
+# (["IDL"] in December 2026) and DeviceFilter.isFilter never filters anything
+# out.  manifest.json matches both advert formats as well as the name
+# prefixes.  The app also drives other products from the same advert, with
+# protocols this integration doesn't speak, so discovery turns these down:
+#   0x0f  25 lamp light strip (its own SGLS/MULT variant)
+#   0x12  ice bar, 0x13 railings, 0x14 RGB light
+#   0x15, 0x16, 0x17  "AB" lights
+ADVERT_UNSUPPORTED_TYPES = {0x0F, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17}
+
+# Advert device type -> command type, the way the app picks it.  Checked
+# before the firmware string (see IDEALLEDInstance._detect_model).
+# From the app (BleManager.setDevieType, HomeDeviceListActivity):
+#   0x0d tree, 0x0e curtain, 0x18-0x1c curtain variants -> ledlight protocol
+#        (LEDON/COLO/LIGHT/SPEED/EFF) = TYPE1
+#   0x10, 0x11 -> smartlights protocol (TURN/SGLS/MULT) = TYPE2
+# Not listed, so they fall back to the firmware string: 0x0f (25 lamp light
+# strip, its own SGLS/MULT variant), 0x12-0x17 (ice bar, railings, RGB and
+# "AB" lights, each with their own protocol), and anything unknown.
+# Confirmed on devices: 0x0d (#48), 0x18 (#51), 0x10 (#57, #62 and two of the
+# maintainer's lights).  No device has disagreed with this table.
 ADVERT_TYPE_LOOKUP = {
     0x0D : "TYPE1",
-    0x10 : "TYPE2",
+    0x0E : "TYPE1",
     0x18 : "TYPE1",
+    0x19 : "TYPE1",
+    0x1A : "TYPE1",
+    0x1B : "TYPE1",
+    0x1C : "TYPE1",
+    0x10 : "TYPE2",
+    0x11 : "TYPE2",
 }

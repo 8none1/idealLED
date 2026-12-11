@@ -1,5 +1,5 @@
 import asyncio
-from .idealled import IDEALLEDInstance
+from .idealled import IDEALLEDInstance, discovery_verdict
 from typing import Any
 
 from bluetooth_data_tools import human_readable_name
@@ -21,7 +21,7 @@ from homeassistant.components.bluetooth import (
 from bluetooth_sensor_state_data import BluetoothData
 from home_assistant_bluetooth import BluetoothServiceInfo
 
-from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, COMMAND_SET_CHOICES
+from .const import DOMAIN, NAME_PREFIXES, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, COMMAND_SET_CHOICES, CONF_PAINT_LED_COUNT
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -46,9 +46,12 @@ class DeviceData(BluetoothData):
         LOGGER.debug("Discovered bluetooth devices, DeviceData, : %s , %s", self._discovery.address, self._discovery.name)
 
     def supported(self):
-        # Case-insensitive match on the known name prefixes (ISP-, IDL-, ULK-)
-        name = (self._discovery.name or "").lower()
-        return name.startswith(tuple(prefix.lower() for prefix in NAME_PREFIXES))
+        """The app's rule: the advert manufacturer data, with the name prefixes
+        as a backstop.  See discovery_verdict in idealled.py."""
+        supported, reason = discovery_verdict(self._discovery.name, self._discovery.manufacturer_data)
+        LOGGER.debug("%s (%s): %s, %s", self._discovery.name, self._discovery.address,
+                     "supported" if supported else "not supported", reason)
+        return supported
 
     def address(self):
         return self._discovery.address
@@ -86,6 +89,10 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         LOGGER.debug("Discovered bluetooth devices, step bluetooth, : %s , %s", discovery_info.address, discovery_info.name)
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
+        # Lights added by hand before 0.0.15 have a lower-case unique ID, which
+        # HA compares exactly, so the light was offered again (issue #62).
+        if self._mac_configured(discovery_info.address):
+            return self.async_abort(reason="already_configured")
         device = DeviceData(discovery_info)
         self.context["title_placeholders"] = {"name": device.name()}
         if device.supported():
@@ -93,6 +100,15 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             return await self.async_step_bluetooth_confirm()
         else:
             return self.async_abort(reason="not_supported")
+
+    def _mac_configured(self, address: str) -> bool:
+        """True if a config entry already has this light, whatever the case."""
+        address = format_mac(address)
+        for entry in self._async_current_entries(include_ignore=False):
+            for value in (entry.unique_id, entry.data.get(CONF_MAC)):
+                if value and format_mac(value) == address:
+                    return True
+        return False
 
     async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -121,10 +137,9 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             return await self.async_step_validate()            
 
-        current_addresses = self._async_current_ids()
         for discovery_info in async_discovered_service_info(self.hass):
             self.mac = discovery_info.address
-            if self.mac in current_addresses:
+            if self._mac_configured(self.mac):
                 LOGGER.debug("Device %s in current_addresses", (self.mac))
                 continue
             if any(device.address() == self.mac for device in self._discovered_devices):
@@ -179,7 +194,11 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:            
             self.mac = user_input[CONF_MAC]
             self.name = user_input["name"]
-            await self.async_set_unique_id(format_mac(self.mac))
+            # Upper case, as Bluetooth discovery gives it, so a later discovery
+            # of the same light sees it is already set up.
+            self.mac = format_mac(self.mac).upper()
+            await self.async_set_unique_id(self.mac)
+            self._abort_if_unique_id_configured()
             return await self.async_step_validate()
 
         return self.async_show_form(
@@ -197,9 +216,10 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             await self._instance.update()
             self.firmware_version = await self._instance._read_descr()
             self._instance._firmware_version = self.firmware_version
+            # Pick up the advert if it arrived after the instance was made,
+            # then choose the command type now the firmware is known too
+            self._instance._read_advert()
             self._instance._detect_model()
-            # Shadow mode advert comparison (report only), now the firmware is known
-            self._instance.refresh_advert()
             LOGGER.info("%s: %s", self._instance.name, self._instance.advert_comparison)
             await self._instance.turn_on()
             await asyncio.sleep(1)
@@ -241,6 +261,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_SETTLE: user_input[CONF_SETTLE],
                 CONF_GAMMA: user_input[CONF_GAMMA],
                 CONF_COMMAND_SET: user_input.get(CONF_COMMAND_SET, COMMAND_SET_AUTO),
+                CONF_PAINT_LED_COUNT: user_input.get(CONF_PAINT_LED_COUNT, 0),
             })
 
         return self.async_show_form(
@@ -266,6 +287,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             translation_key=CONF_COMMAND_SET,
                         )
                     ),
+                    # Pixel painting: LEDs on a TYPE2 strip, 0 = from the
+                    # light's advert (or 100 when it has none)
+                    vol.Optional(
+                        CONF_PAINT_LED_COUNT, default=options.get(CONF_PAINT_LED_COUNT, 0)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=0, max=400)),
                 }
             ), errors=errors
         )

@@ -4,12 +4,25 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, Event, callback
 from homeassistant.const import CONF_MAC, EVENT_HOMEASSISTANT_STOP
 
-from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO
+from homeassistant.helpers import config_validation as cv
+
+from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, CONF_PAINT_LED_COUNT
 from .idealled import IDEALLEDInstance
+from . import paint_api
 import logging
 
 LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["light", "number"]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Set up what all lights share: the paint card and the stored pictures."""
+    try:
+        await paint_api.async_setup_paint(hass)
+    except Exception:  # noqa: BLE001 - the lights must work without painting
+        LOGGER.exception("Could not set up pixel painting")
+    return True
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from a config entry."""
@@ -26,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     instance = IDEALLEDInstance(
         entry.data[CONF_MAC], delay, fw_version, hass, settle, gamma, entry_id=entry.entry_id,
         command_set=command_set,
+        paint_led_count=entry.options.get(CONF_PAINT_LED_COUNT, 0),
     )
     #hass.data.setdefault(DOMAIN, {})[entry.entry_id] = instance
     hass.data.setdefault(DOMAIN, {})
@@ -42,6 +56,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
 
     instance.firmware_callback = _store_firmware
+
+    # The stored paint picture (the light cannot report it)
+    entry.async_on_unload(paint_api.async_attach_device(hass, instance))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -60,7 +77,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         instance = hass.data[DOMAIN][entry.entry_id]
-        await instance.stop()
+        # After any paint in progress, so it can't reconnect behind the new instance
+        async with instance.command_lock:
+            await instance.stop()
     hass.data[DOMAIN].pop(entry.entry_id)
     return unload_ok
 
@@ -75,3 +94,8 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     instance = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if instance is None or dict(entry.options) != getattr(instance, "options_snapshot", None):
         await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the stored paint picture of a deleted light."""
+    paint_api.async_forget_device(hass, entry.data[CONF_MAC])

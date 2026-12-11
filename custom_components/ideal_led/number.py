@@ -63,11 +63,13 @@ class IDEALLEDSpeedSlider(NumberEntity):
                 (device_registry.CONNECTION_BLUETOOTH, self._instance.mac.upper()),
             },
             model=self._instance._model,
-            sw_version=self._instance.firmware_version
+            sw_version=self._instance.firmware_version,
+            # Only set when known, so a missing advert never blanks the device
+            # page.  Passed to the constructor: HA warns about setting keys on a
+            # DeviceInfo afterwards (seen in issue #62's log).
+            **({"hw_version": self._instance.advert_device_type}
+               if self._instance.advert_device_type else {}),
         )
-        # Only set when known, so a missing advert never blanks the device page
-        if self._instance.advert_device_type:
-            info["hw_version"] = self._instance.advert_device_type
         return info
 
     @property
@@ -78,7 +80,8 @@ class IDEALLEDSpeedSlider(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set the effect speed."""
         LOGGER.debug(f"Setting effect speed to {int(value)}")
-        await self._instance.set_effect_speed(int(value))
+        async with self._instance.command_lock:
+            await self._instance.set_effect_speed(int(value))
         self.async_write_ha_state()
 
     @callback

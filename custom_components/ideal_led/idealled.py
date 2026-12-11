@@ -3,7 +3,7 @@ import asyncio
 # from datetime import datetime
 from homeassistant.components import bluetooth
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.components.light import ColorMode
+from homeassistant.components.light import EFFECT_OFF, ColorMode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTCharacteristic, BleakGATTServiceCollection
@@ -31,44 +31,50 @@ from .const import (
     ADVERT_COMPANY_ID,
     ADVERT_DATA_PREFIX,
     ADVERT_DEVICE_TYPE_INDEX,
+    ADVERT_NEW_DEVICE_INDEX,
+    ADVERT_LED_COUNT_INDEX,
+    ADVERT_SEGMENT_LEDS_INDEX,
     ADVERT_TYPE_LOOKUP,
+    ADVERT_AT_COMPANY_ID,
+    ADVERT_AT_DATA_PREFIX,
+    ADVERT_UNSUPPORTED_TYPES,
     UNKNOWN_FIRMWARE,
     FIRMWARE_READ_ATTEMPTS,
     COMMAND_SET_AUTO,
+    EFFECTS_TYPE1,
+    EFFECTS_TYPE2,
+    EFFECTS_TYPE2_LEGACY,
+    STYLES_TYPE2,
 )
+
+from .paint import PAINT_EFFECT
+from .paint_device import PaintMixin
 
 LOGGER = logging.getLogger(__name__)
 
-# EFFECT_01 = "Effect 01"
-# EFFECT_02 = "Effect 02"
-# EFFECT_03 = "Effect 03"
-# EFFECT_04 = "Effect 04"
-# EFFECT_05 = "Effect 05"
-# EFFECT_06 = "Effect 06"
-# EFFECT_07 = "Effect 07"
-# EFFECT_08 = "Effect 08"
-# EFFECT_09 = "Effect 09"
-# EFFECT_10 = "Effect 10"
-
-# EFFECT_MAP = {
-#     EFFECT_01: 1,
-#     EFFECT_02: 2,
-#     EFFECT_03: 3,
-#     EFFECT_04: 4,
-#     EFFECT_05: 5,
-#     EFFECT_06: 6,
-#     EFFECT_07: 7,
-#     EFFECT_08: 8,
-#     EFFECT_09: 9,
-#     EFFECT_10: 10,
-# }
-
-EFFECT_MAP = {}
-for i in range(1, 11):
-    EFFECT_MAP[f"Effect {i:02d}"] = i
-
-EFFECT_LIST = sorted(EFFECT_MAP)
-EFFECT_ID_NAME = {v: k for k, v in EFFECT_MAP.items()}
+# The default effect colours in both of the app's protocols: red, orange,
+# yellow, green, cyan, blue, purple for TYPE1 (ledlight LightEffectsActivity)
+# and red, orange, yellow, green, blue, magenta, white for TYPE2 (the #62
+# capture, written at 50% brightness as 0x7f).  HA has no way to edit them.
+EFFECT_PALETTE_TYPE1 = [
+    (255, 0, 0), (255, 128, 0), (255, 255, 0), (0, 255, 0),
+    (0, 255, 255), (0, 0, 255), (128, 0, 255),
+]
+EFFECT_PALETTE_TYPE2 = [
+    (255, 0, 0), (255, 162, 0), (255, 255, 0), (0, 255, 0),
+    (0, 0, 255), (255, 0, 255), (255, 255, 255),
+]
+# TYPE2 colour list frames (smartlights MutilColorAgreement.getSendData):
+# [data bytes + 1][frame index][data], zero padded, 96 data bytes per frame
+# when the MTU is 100 or more, otherwise 18 (20 byte frames).
+TYPE2_FRAME_DATA_LARGE = 96
+TYPE2_FRAME_DATA_SMALL = 18
+# TYPE1 EFF frames carry 3 colours (9 bytes) each (ledlight EffectAgreement)
+TYPE1_FRAME_COLOURS = 3
+# How long to wait for an ack notification before carrying on regardless.
+# Writes used to be blind, so a device that never acks still gets everything,
+# just this much slower.
+ACK_TIMEOUT = 1.0
 
 NAME_ARRAY = list(NAME_PREFIXES)
 WRITE_CMD_CHARACTERISTIC_UUIDS = ["d44bc439-abfd-45a2-b575-925416129600"]
@@ -111,26 +117,77 @@ def bytearray_to_hex_format(byte_array):
 
 
 def parse_advert(manufacturer_data: dict) -> dict:
-    """Describe the advert manufacturer data (issue #48).
+    """Describe the advert manufacturer data (issues #48, #62).
 
-    Report only: nothing uses the result to choose the command type yet.
     `manufacturer_data` is bleak/HA style: {company_id: bytes after the id}.
+    "format" is "TR" (company 0x5254, data 00 61 <device type> ...), "AT"
+    (company 0x05d6, data 'AT' ..., no device type) or None.
     """
     info = {
         "raw": {
             f"0x{cid:04x}": bytes(data).hex(" ") for cid, data in manufacturer_data.items()
         },
         "matched": False,
+        "format": None,
         "device_type": None,
     }
     data = manufacturer_data.get(ADVERT_COMPANY_ID)
-    if data is None:
-        return info
-    data = bytes(data)
-    if data.startswith(ADVERT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+    if data is not None:
+        data = bytes(data)
+        if data.startswith(ADVERT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+            info["matched"] = True
+            info["format"] = "TR"
+            info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+            # The LED count, when the light says it carries one (pixel painting)
+            if (
+                len(data) >= ADVERT_SEGMENT_LEDS_INDEX + 2
+                and data[ADVERT_NEW_DEVICE_INDEX] >= 1
+            ):
+                info["led_count"] = int.from_bytes(
+                    data[ADVERT_LED_COUNT_INDEX:ADVERT_LED_COUNT_INDEX + 2], "big"
+                )
+                info["segment_leds"] = int.from_bytes(
+                    data[ADVERT_SEGMENT_LEDS_INDEX:ADVERT_SEGMENT_LEDS_INDEX + 2], "big"
+                )
+            return info
+    data = manufacturer_data.get(ADVERT_AT_COMPANY_ID)
+    if data is not None and bytes(data).startswith(ADVERT_AT_DATA_PREFIX):
         info["matched"] = True
-        info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+        info["format"] = "AT"
     return info
+
+
+def advert_command_type(info: dict | None) -> str | None:
+    """The command type an advert maps to (as the app picks it), or None."""
+    if not info:
+        return None
+    if info.get("format") == "AT":
+        return "TYPE2"
+    if info.get("device_type") is not None:
+        return ADVERT_TYPE_LOOKUP.get(info["device_type"])
+    return None
+
+
+def discovery_verdict(name: str | None, manufacturer_data: dict) -> tuple[bool, str]:
+    """Should discovery offer this light?  (supported, reason for the log)
+
+    Accepted: an advert type we drive (or the "AT" format), or a known name
+    prefix (ISP-, IDL-, ULK-) unless the advert says it is one of the app's
+    other products.  Turned down: those other products, and adverts that only
+    matched the manufacturer data with an unknown type and no known name.
+    """
+    info = parse_advert(manufacturer_data or {})
+    named = (name or "").lower().startswith(tuple(p.lower() for p in NAME_PREFIXES))
+    device_type = info["device_type"]
+    if device_type in ADVERT_UNSUPPORTED_TYPES:
+        return False, f"advert type 0x{device_type:02x} is a product this integration doesn't support"
+    if advert_command_type(info) is not None:
+        return True, f"advert {info['format']} type {device_type} -> {advert_command_type(info)}"
+    if named:
+        return True, "name prefix"
+    if info["matched"]:
+        return False, f"advert type 0x{device_type:02x} is unknown and the name is not ISP-, IDL- or ULK-"
+    return False, "no matching name or advert"
 
 
 def _aes_ecb_encrypt(key: bytes, data) -> bytes:
@@ -209,8 +266,8 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
     return cast(WrapFuncType, _async_wrap_retry_bluetooth_connection_error)
 
 
-class IDEALLEDInstance:
-    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO) -> None:
+class IDEALLEDInstance(PaintMixin):
+    def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO, paint_led_count: int = 0) -> None:
         # Config entry that owns the device; None for the config flow's instance
         self._entry_id = entry_id
         self.loop = asyncio.get_running_loop()
@@ -239,6 +296,11 @@ class IDEALLEDInstance:
         self._brightness = 255
         self._effect = None
         self._effect_speed = 50
+        # Acks being waited for: (label, test, event), see _expect_ack()
+        self._ack_waiters: list = []
+        # TYPE2 styles: the second colour, set from the "Second colour" light
+        self._second_hs_color = (0, 0)  # white
+        self._second_on = True
         self._color_mode = ColorMode.HS
         self._write_uuid = None
         self._write_colour_uuid = None
@@ -252,20 +314,44 @@ class IDEALLEDInstance:
         self._forced_command_type = command_set if command_set in COMMAND_BYTES else None
         self._auto_command_type = self._command_type
         self._firmware_version = fw_version
-        self._model = self._detect_model()
+        # What the firmware string alone picks, for logs and diagnostics
+        self._firmware_command_type = self._command_type
         self._on_update_callbacks = []
-        # Advert info is report-only (issue #48), see refresh_advert()
+        # The advert device type picks the command type when it is known,
+        # like the app does (see _detect_model and refresh_advert)
         self._advert: dict | None = None
-        self.refresh_advert()
+        self._read_advert()
+        self._model = self._detect_model()
+        # Pixel painting (paint_device.py)
+        self._init_paint(paint_led_count)
 
         LOGGER.debug(
             f"Model information for device {self.name} : ModelNo {self._model}. MAC: {self._mac}. Delay: {self._delay}"
         )
 
     def _detect_model(self):
-        """Pick the command type from the firmware string, then apply the
-        command set forced in the options form, if any (#62)."""
+        """Pick the command type, in this order:
+
+        1. the command set forced in the options form, if any (#62)
+        2. the advert device type, if ADVERT_TYPE_LOOKUP knows it.  This is
+           how the app picks (it never looks at the firmware string), so it
+           wins when the two disagree
+        3. the firmware string (FIRMWARE_OVERRIDE, then COMMAND_LOOKUP)
+        4. TYPE2, the app's default for an unknown device too
+        Returns the model string from the firmware.
+        """
         model = self._detect_model_from_firmware()
+        self._firmware_command_type = self._command_type
+        advert_type = self.advert_suggested_command_type
+        if advert_type is not None:
+            if advert_type != self._firmware_command_type and self._firmware_version not in (None, *UNKNOWN_FIRMWARE):
+                LOGGER.warning(
+                    "%s: %s says %s but firmware %s says %s; using %s, as the app would. "
+                    "Please report this on GitHub with your diagnostics",
+                    self.name, self.advert_device_type, advert_type,
+                    self._firmware_version, self._firmware_command_type, advert_type,
+                )
+            self._command_type = advert_type
         self._auto_command_type = self._command_type
         if self._forced_command_type is not None:
             self._command_type = self._forced_command_type
@@ -401,8 +487,10 @@ class IDEALLEDInstance:
         if not firmware or firmware in UNKNOWN_FIRMWARE:
             return
         old_type = self._command_type
+        layout = self.paint_layout
         self._firmware_version = firmware
         self._model = self._detect_model()
+        self.paint_layout_changed(layout)
         LOGGER.info(
             "%s: firmware %s read after setup, command type %s (was %s)",
             self.name, firmware, self.command_type_description, old_type,
@@ -445,7 +533,57 @@ class IDEALLEDInstance:
         LOGGER.debug(
             f"BLE Notification decrypted: {self.name}: {bytearray_to_hex_format(clear_data)}"
         )
-        # self.local_callback()
+        # Wake anything waiting for this ack, see _expect_ack()
+        for label, test, event in list(self._ack_waiters):
+            if test(clear_data):
+                LOGGER.debug("%s: got %s", self.name, label)
+                event.set()
+        if clear_data[1:6] == b"ERROR":
+            LOGGER.warning("%s: the light replied ERROR to the last command", self.name)
+
+    @staticmethod
+    def _is_ack(data, name: bytes) -> bool:
+        """True if a decrypted notification is the ack `name`.
+
+        Acks are a length byte then ASCII, e.g. 06 'MULTOK'.  Only the start
+        counts: the rest of the 16 bytes often holds an older ack (an SGLSOK
+        notification can end in 'MULTOK').
+        """
+        return len(data) > len(name) and data[0] == len(name) and data[1:1 + len(name)] == name
+
+    def _expect_ack(self, label: str, test) -> tuple:
+        """Start listening for an ack.  Call before the write that causes it.
+
+        `test` is the ack name (bytes) or a function of the decrypted data.
+        """
+        if isinstance(test, bytes):
+            name = test
+            test = lambda data: self._is_ack(data, name)
+        waiter = (label, test, asyncio.Event())
+        self._ack_waiters.append(waiter)
+        return waiter
+
+    async def _wait_ack(self, waiter: tuple) -> bool:
+        """Wait for an ack from _expect_ack.  Logs and returns False on timeout."""
+        label, _test, event = waiter
+        try:
+            await asyncio.wait_for(event.wait(), ACK_TIMEOUT)
+            return True
+        except asyncio.TimeoutError:
+            LOGGER.debug("%s: no %s within %ss, carrying on", self.name, label, ACK_TIMEOUT)
+            return False
+        finally:
+            if waiter in self._ack_waiters:
+                self._ack_waiters.remove(waiter)
+
+    def register_callback(self, callback) -> Callable[[], None]:
+        """Call `callback` when the state changes.  Returns a remover."""
+        self._on_update_callbacks.append(callback)
+        return lambda: self._on_update_callbacks.remove(callback)
+
+    def _notify_update(self) -> None:
+        for callback in list(self._on_update_callbacks):
+            callback()
 
     @property
     def mac(self):
@@ -474,63 +612,64 @@ class IDEALLEDInstance:
         """Human readable advert device type, e.g. 'Advert type 0x0d'."""
         if self._advert and self._advert["device_type"] is not None:
             return f"Advert type 0x{self._advert['device_type']:02x}"
+        if self._advert and self._advert.get("format") == "AT":
+            return "Advert format AT"
         return None
 
     @property
     def advert_suggested_command_type(self) -> str | None:
-        """Command type the candidate advert mapping would pick, if any.
-
-        Shadow mode only (ADVERT_TYPE_LOOKUP in const.py): nothing acts on this.
-        """
-        if self._advert and self._advert["device_type"] is not None:
-            return ADVERT_TYPE_LOOKUP.get(self._advert["device_type"])
-        return None
+        """Command type the advert maps to (ADVERT_TYPE_LOOKUP or the AT format), if any."""
+        return advert_command_type(self._advert)
 
     @property
     def advert_comparison(self) -> str:
-        """One line comparing the advert based suggestion with the type in use."""
+        """One line comparing the advert and firmware string choices."""
         if self.advert_device_type is None:
-            return "Advert check: no advert device type seen yet"
+            return f"Advert check: no advert device type seen yet, using the firmware string ({self._firmware_command_type})"
         suggested = self.advert_suggested_command_type
-        if self._firmware_version is None:
-            # e.g. during the config flow, before the firmware string is read.
-            # _command_type is only the default here, so don't compare yet.
-            return (
-                f"Advert check: {self.advert_device_type} suggests {suggested}, "
-                "firmware string not read yet"
-            )
         if suggested is None:
             return (
-                f"Advert check: no candidate mapping for {self.advert_device_type} yet, "
-                f"firmware lookup chose {self._auto_command_type}"
+                f"Advert check: {self.advert_device_type} is not in the lookup table, "
+                f"using the firmware string ({self._firmware_command_type})"
             )
-        verdict = "AGREE" if suggested == self._auto_command_type else "DISAGREE"
+        if self._firmware_version in (None, *UNKNOWN_FIRMWARE):
+            return f"Advert check: {self.advert_device_type} -> {suggested}, firmware string not read yet"
+        verdict = "AGREE" if suggested == self._firmware_command_type else "DISAGREE"
         return (
-            f"Advert check: {self.advert_device_type} suggests {suggested}, "
-            f"firmware lookup chose {self._auto_command_type}: {verdict} (report only)"
+            f"Advert check: {self.advert_device_type} -> {suggested}, "
+            f"firmware string -> {self._firmware_command_type}: {verdict}, using {suggested}"
         )
 
-    def refresh_advert(self) -> None:
-        """Read the last advert HA saw for this device and note its device type.
-
-        Report only for now (issue #48): the type is logged, shown as the
-        hardware version on the device page and included in diagnostics, so
-        we can collect data from more devices.  It does NOT change TYPE1/TYPE2.
-        """
+    def _read_advert(self) -> bool:
+        """Read the last advert HA saw for this device.  True if its type changed."""
         try:
             service_info = bluetooth.async_last_service_info(
                 self._hass, self._mac, connectable=False
             )
         except Exception as error:  # never let reporting break setup
             LOGGER.debug("%s: Could not read advert: %s", self.name, error)
-            return
+            return False
         if service_info is None or not service_info.manufacturer_data:
-            return
+            return False
         previous = self.advert_device_type
         self._advert = parse_advert(service_info.manufacturer_data)
-        current = self.advert_device_type
-        if current is None or current == previous:
+        return self.advert_device_type is not None and self.advert_device_type != previous
+
+    def refresh_advert(self) -> None:
+        """Read the last advert HA saw for this device and act on a new device type.
+
+        The type picks the command type (see _detect_model), is shown as the
+        hardware version on the device page and is included in diagnostics.
+        """
+        if not self._read_advert():
             return
+        current = self.advert_device_type
+        old_type = self._command_type
+        self._model = self._detect_model()
+        # The grid or LED count may come with the advert
+        self._paint_changed()
+        if self._command_type != old_type:
+            LOGGER.info("%s: command type now %s (was %s)", self.name, self.command_type_description, old_type)
         LOGGER.info(
             "%s: %s (manufacturer data %s), firmware %s, using %s",
             self.name,
@@ -539,8 +678,6 @@ class IDEALLEDInstance:
             self._firmware_version,
             self.command_type_description,
         )
-        # Shadow mode: say what an advert based choice would have been, without
-        # acting on the answer
         LOGGER.info("%s: %s", self.name, self.advert_comparison)
         # Entities may already be registered, so update the device page directly
         registry = dr.async_get(self._hass)
@@ -586,9 +723,37 @@ class IDEALLEDInstance:
     def hs_color(self):
         return self._hs_color
 
+    # ------------------------------------------------------------------
+    # Command families.  See app_protocol.md for where every byte comes from.
+    #   TYPE1         ledlight protocol: LEDON/LEDOFF, COLO, LIGHT, SPEED, EFF
+    #   TYPE2         smartlights protocol: TURN, SGLS, MULT + colour list
+    #   TYPE2_LEGACY  TYPE2 as sent up to 0.0.13.2 (options form only)
+    # ------------------------------------------------------------------
+
+    @property
+    def _legacy(self) -> bool:
+        return self._command_type == "TYPE2_LEGACY"
+
+    def _effect_ids(self) -> dict:
+        """HA effect name -> device effect id, for the command type in use."""
+        if self._command_type == "TYPE1":
+            return EFFECTS_TYPE1
+        if self._legacy:
+            return EFFECTS_TYPE2_LEGACY
+        return EFFECTS_TYPE2
+
     @property
     def effect_list(self) -> list[str]:
-        return EFFECT_LIST
+        # "off" first: HA's own entry for "no effect", which goes back to the
+        # plain colour (the only way out of a style now that a colour change
+        # keeps the style, issue #62).
+        effects = [EFFECT_OFF] + list(self._effect_ids())
+        if self._command_type == "TYPE2":
+            effects += list(STYLES_TYPE2)
+        # "Picture" shows the painted picture again; listed once there is one
+        if self.supports_paint and (self._paint_pixels or self.picture_showing):
+            effects.append(PAINT_EFFECT)
+        return effects
 
     @property
     def effect(self):
@@ -598,14 +763,57 @@ class IDEALLEDInstance:
     def color_mode(self):
         return self._color_mode
 
+    @property
+    def supports_styles(self) -> bool:
+        """TYPE2 two-colour styles (and so the "Second colour" light)."""
+        return self._command_type == "TYPE2"
+
+    @property
+    def style_active(self) -> bool:
+        return self.supports_styles and self._effect in STYLES_TYPE2
+
+    @property
+    def second_hs_color(self):
+        return self._second_hs_color
+
+    @property
+    def second_is_on(self) -> bool:
+        return self._second_on
+
+    def _full_rgb(self, hs_col) -> list[int]:
+        """HS -> 8-bit RGB at full value, with the optional gamma correction.
+
+        Gamma (options form) makes mixed colours such as purple look right on
+        strips that otherwise wash out towards blue.  1.0 changes nothing.
+        """
+        if hs_col is None or None in hs_col:
+            hs_col = (0, 0)
+        rgb = colorsys.hsv_to_rgb(hs_col[0] / 360, hs_col[1] / 100, 1)
+        return [round(255 * (x ** self._gamma)) for x in rgb]
+
+    @staticmethod
+    def _light_pct(brightness: int) -> int:
+        """HA brightness (0-255) -> the 1-100 value TYPE1 LIGHT takes."""
+        return max(1, min(100, round(brightness * 100 / 255)))
+
+    @staticmethod
+    def _type2_pct(brightness: int) -> int:
+        """HA brightness (0-255) -> TYPE2 brightness %, 5-100 like the app's slider."""
+        return max(5, min(100, round(brightness * 100 / 255)))
+
     async def set_brightness(self, brightness: int):
-        LOGGER.debug("Brightness only requested: " + str(brightness))
-        LOGGER.debug("Current brightness: " + str(self._brightness))
+        LOGGER.debug("Brightness only requested: %s (was %s)", brightness, self._brightness)
         # Always send, even when the brightness matches HA's cached value, so a
         # brightness-only turn_on repaints a light changed outside HA (#57).
         brightness = max(0, min(255, brightness))
         self._brightness = brightness
-        if self._effect is not None:
+        if self._command_type == "TYPE1":
+            # TYPE1 brightness is its own LIGHT command, for colours and
+            # effects alike, so there's no need to resend COLO or EFF.
+            await self._write_light_type1(brightness)
+        elif self._effect is not None:
+            # TYPE2 has no brightness-only command in the app: brightness is a
+            # field of SGLS and MULT, so resend whichever is showing.
             await self.set_effect(self._effect, brightness)
         else:
             await self.set_rgb_color(self._hs_color, brightness)
@@ -614,152 +822,282 @@ class IDEALLEDInstance:
     async def set_rgb_color(
         self, hs_col: Tuple[int, int], brightness: int | None = None
     ):
-        LOGGER.debug(f"X Current brightness: {self._brightness}")
         if None in hs_col and self._hs_color is not None:
             hs_col = self._hs_color
         else:
             self._hs_color = hs_col
-
-        LOGGER.debug("HS colour requested: %s", hs_col)
-        rgb_color = colorsys.hsv_to_rgb(hs_col[0] / 360, hs_col[1] / 100, 1)
-        # Optional gamma correction on the hue/saturation colour (before brightness
-        # scaling) so mixed colours such as purple look right on strips that otherwise
-        # wash out towards blue. gamma 1.0 leaves the values untouched.
-        rgb_color = [round(255 * (x ** self._gamma)) for x in rgb_color]
-        LOGGER.debug("Calculated RGB colour (gamma %s): %s", self._gamma, rgb_color)
+        if brightness is None:
+            brightness = self._brightness if self._brightness is not None else 255
+        self._brightness = brightness
+        if self.style_active and not self._legacy:
+            # A two-colour style is showing: the colour is the style's colour 1
+            # and the style keeps running, as on the app's style screen
+            # (issue #62).  The "off" effect goes back to a plain colour.
+            self._color_mode = ColorMode.HS
+            self._paint_mark_stale()
+            colour2 = self._full_rgb(self._second_hs_color) if self._second_on else [0, 0, 0]
+            await self._write_sgls(STYLES_TYPE2[self._effect], self._full_rgb(hs_col), colour2, brightness)
+            self._notify_update()
+            return
         self._effect = None
         self._color_mode = ColorMode.HS
-        if brightness is None:
-            LOGGER.debug(
-                "Brightness not specified, using current value: %s", self._brightness
-            )
-            if self._brightness is None:
-                self._brightness = 255
-            else:
-                brightness = self._brightness
+        self._paint_mark_stale()
+        rgb_color = self._full_rgb(hs_col)
+        LOGGER.debug("HS colour %s -> RGB %s (gamma %s), brightness %s", hs_col, rgb_color, self._gamma, brightness)
+
+        if self._command_type == "TYPE1":
+            # ledlight ColourActivity: COLO at the full 0-255 value (byte order
+            # G, R, B), brightness separately with "06 LIGHT v" (issue #51).
+            # Scaling the RGB and shifting it >> 3 left only a handful of dim levels.
+            red, green, blue = rgb_color
+            rgb_packet = bytearray(COMMAND_BYTES["TYPE1"]["rgb_bytes"])
+            rgb_packet[COMMAND_BYTES["TYPE1"]["red_offset"]]   = red
+            rgb_packet[COMMAND_BYTES["TYPE1"]["green_offset"]] = green
+            rgb_packet[COMMAND_BYTES["TYPE1"]["blue_offset"]]  = blue
+            await self._write(rgb_packet)
+            await self._write_light_type1(brightness)
+        elif self._legacy:
+            await self._write_rgb_type2_legacy(rgb_color, brightness)
         else:
-            self._brightness = brightness
-        brightness_percent = int(brightness * 100 / 255)
-        # Now adjust the RBG values to match the brightness
-        red = int(rgb_color[0] * brightness / 255)
-        green = int(rgb_color[1] * brightness / 255)
-        blue = int(rgb_color[2] * brightness / 255)
-        LOGGER.debug("RGB colour adjusted for brightness: %s", (red, green, blue))
-        red   = int(red   >> 3) # You CAN send 8 bit colours to this thing, but you probably shouldn't for power reasons.  Thanks to the good folks at Hacker News for that insight.
-        green = int(green >> 3)
-        blue  = int(blue  >> 3)
+            # A plain colour is style 0 with both colours the same, as the app
+            # sends it.
+            await self._write_sgls(0, rgb_color, rgb_color, brightness)
+        self._notify_update()
 
-        rgb_packet = COMMAND_BYTES[self._command_type]["rgb_bytes"]
-        rgb_packet[COMMAND_BYTES[self._command_type]["red_offset"]]   = red
-        rgb_packet[COMMAND_BYTES[self._command_type]["green_offset"]] = green
-        rgb_packet[COMMAND_BYTES[self._command_type]["blue_offset"]]  = blue
+    async def _write_sgls(self, style: int, colour1, colour2, brightness: int):
+        """TYPE2 SGLS, as built by the app (smartlights BleProtocol.sendSingleColor).
 
-        # Background colours for type 2 - do we need them?
-        # rgb_packet[12] = red
-        # rgb_packet[13] = green
-        # rgb_packet[14] = blue
+        0F 'SGLS' [5] style 0-9, [6] direction (!reverseState: 0 = the app's
+        default), [7] always 100, [8] speed 0-100, [9-11] colour 1 and
+        [12-14] colour 2, each channel * brightness / 100 (truncated, full
+        8-bit range), [15] brightness % 5-100.
+
+        Up to 0.0.13.2 HA sent 5-bit colours (>> 3, so at most 0x1F), a fixed
+        speed 0x50, a fixed brightness 0x32 and 1F 00 00 (dim red) as colour 2
+        even for a plain colour.  The app captures in bt_snoop/clear show the
+        app's values: effects_custom (0x7F colours at 50%) and #62.
+        """
+        pct = self._type2_pct(brightness)
+        packet = bytearray(COMMAND_BYTES["TYPE2"]["rgb_bytes"])
+        packet[5] = style
+        packet[6] = 0
+        packet[7] = 100
+        packet[8] = max(0, min(100, self._effect_speed))
+        packet[9:12] = bytes(int(c * pct / 100) for c in colour1)
+        packet[12:15] = bytes(int(c * pct / 100) for c in colour2)
+        packet[15] = pct
+        LOGGER.debug(
+            "%s: SGLS style %s, colour %s / %s, speed %s, brightness %s%%: %s",
+            self.name, style, tuple(colour1), tuple(colour2), packet[8], pct,
+            bytearray_to_hex_format(packet),
+        )
+        await self._write(packet)
+
+    async def _write_rgb_type2_legacy(self, rgb_color, brightness: int):
+        """TYPE2_LEGACY: the SGLS packet exactly as sent up to 0.0.13.2."""
+        red = int(rgb_color[0] * brightness / 255) >> 3
+        green = int(rgb_color[1] * brightness / 255) >> 3
+        blue = int(rgb_color[2] * brightness / 255) >> 3
+        rgb_packet = bytearray(COMMAND_BYTES["TYPE2_LEGACY"]["rgb_bytes"])
+        rgb_packet[COMMAND_BYTES["TYPE2_LEGACY"]["red_offset"]]   = red
+        rgb_packet[COMMAND_BYTES["TYPE2_LEGACY"]["green_offset"]] = green
+        rgb_packet[COMMAND_BYTES["TYPE2_LEGACY"]["blue_offset"]]  = blue
         await self._write(rgb_packet)
 
     @retry_bluetooth_connection_error
-    # effect, reverse=0, speed=50, saturation=50, colour_data=COLOUR_DATA
     async def set_effect(self, effect: str, brightness: int | None = NotImplemented):
-        if effect not in EFFECT_LIST:
-            LOGGER.error("Effect %s not supported", effect)
+        if brightness is NotImplemented or brightness is None:
+            brightness = self._brightness if self._brightness is not None else 255
+        self._brightness = brightness
+
+        if effect == EFFECT_OFF:
+            # HA's "no effect": the plain colour, at this brightness
+            self._effect = None
+            await self.set_rgb_color(self._hs_color or (0, 0), brightness)
+            return
+
+        if effect == PAINT_EFFECT and self.supports_paint:
+            # The painted picture (paint_device.py), at this brightness
+            await self.show_picture()
+            return
+
+        if self.supports_styles and effect in STYLES_TYPE2:
+            # A two-colour style: colour 1 is the light's colour, colour 2 the
+            # "Second colour" light (black when that is off).
+            self._effect = effect
+            self._color_mode = ColorMode.HS
+            colour2 = self._full_rgb(self._second_hs_color) if self._second_on else [0, 0, 0]
+            self._paint_mark_stale()
+            await self._write_sgls(STYLES_TYPE2[effect], self._full_rgb(self._hs_color), colour2, brightness)
+            self._notify_update()
+            return
+
+        effect_ids = self._effect_ids()
+        if effect not in effect_ids:
+            LOGGER.error("%s: effect %s is not supported by %s lights", self.name, effect, self._command_type)
             return
         self._effect = effect
         self._color_mode = ColorMode.BRIGHTNESS
-        effect_id = EFFECT_MAP.get(effect)
-        if effect_id > 11: effect = 11
-        brightness_pct = int(brightness /255 * 100)
-        # packet = bytearray.fromhex("0A 4D 55 4C 54 08 00 64 50 07 32 00 00 00 00 00")
-        # packet = bytearray.fromhex("06 4C 49 47 48 54 0C 00 00 00 00 00 00 00 00 00")
-        packet = COMMAND_BYTES[self._command_type]["effects_bytes"]
-        if self._command_type == "TYPE1":
-            await self._write(packet)
-            await self.write_colour_data_type1(effect_id)
+        effect_id = effect_ids[effect]
+        self._paint_mark_stale()
 
-        elif self._command_type == "TYPE2":
-            packet[COMMAND_BYTES[self._command_type]["effect_offset"]]  = effect_id
-            packet[6]  = 0 # reverse
-            packet[8]  = self._effect_speed # speed (1-100)
-            packet[10] = brightness_pct # 2024-11-16 Was: 100 # This was here before: brightness_pct # 50 # saturation (brightness?)
+        if self._command_type == "TYPE1":
+            # ledlight LightEffectsActivity: the EFF frames, then 60 ms later
+            # LIGHT, then 60 ms later SPEED.  Up to 0.0.13 HA sent a fixed
+            # LIGHT 0x0C (12%) first and no SPEED.
+            await self.write_colour_data_type1(effect_id)
+            await asyncio.sleep(0.06)
+            await self._write_light_type1(brightness)
+            await asyncio.sleep(0.06)
+            await self._write(self._speed_packet_type1(self._effect_speed))
+        elif self._legacy:
+            packet = bytearray(COMMAND_BYTES["TYPE2_LEGACY"]["effects_bytes"])
+            packet[COMMAND_BYTES["TYPE2_LEGACY"]["effect_offset"]] = effect_id
+            packet[6]  = 0
+            packet[8]  = self._effect_speed
+            packet[10] = int(brightness / 255 * 100)
             await self._write(packet)
-            await self.write_colour_data_type2()
-        
+            await self.write_colour_data_type2_legacy()
+        else:
+            await self._write_mult(effect_id, brightness)
+        self._notify_update()
+
+    async def _write_mult(self, effect_id: int, brightness: int):
+        """TYPE2 MULT and its colour list, as the app sends them.
+
+        smartlights MutilColorAgreement.sendMutilColor:
+          0A 'MULT' [5] effect 0-9, [6] direction (0 = default), [7] 100,
+          [8] speed 0-100, [9] number of colours, [10] brightness % 5-100.
+        Then the app waits for MULTOK before writing the colour list.
+        """
+        pct = self._type2_pct(brightness)
+        packet = bytearray(COMMAND_BYTES["TYPE2"]["effects_bytes"])
+        packet[5] = effect_id
+        packet[6] = 0
+        packet[7] = 100
+        packet[8] = max(0, min(100, self._effect_speed))
+        packet[9] = len(EFFECT_PALETTE_TYPE2)
+        packet[10] = pct
+        LOGGER.debug(
+            "%s: MULT effect %s, speed %s, brightness %s%%: %s",
+            self.name, effect_id, packet[8], pct, bytearray_to_hex_format(packet),
+        )
+        ack = self._expect_ack("MULTOK", b"MULTOK")
+        await self._write(packet)
+        await self._wait_ack(ack)
+        await self.write_colour_data_type2(pct)
+
+    async def write_colour_data_type2(self, pct: int):
+        """The TYPE2 effect colour list (smartlights MutilColorAgreement.getSendData).
+
+        The colours, scaled by brightness, are split into frames of 96 data
+        bytes (MTU >= 100) or 18.  Each frame is [data bytes + 1][frame index]
+        [data], zero padded to 98 or 20 bytes, written unencrypted to ...960a.
+        The light acks MULTREOK for the next frame and MULTCPOK at the end.
+
+        Up to 0.0.13.2 HA wrote 15 00 + 21 bytes: a length one short (the
+        index byte counts too), no padding and no waiting for acks (#62).
+        """
+        data = bytearray()
+        for colour in EFFECT_PALETTE_TYPE2:
+            data += bytes(int(c * pct / 100) for c in colour)
+        reported_mtu = getattr(self._client, "mtu_size", None)
+        mtu = reported_mtu or 23
+        chunk = TYPE2_FRAME_DATA_LARGE if mtu >= 100 else TYPE2_FRAME_DATA_SMALL
+        frames = [data[i:i + chunk] for i in range(0, len(data), chunk)]
+        for index, part in enumerate(frames):
+            frame = bytearray([len(part) + 1, index]) + part
+            frame += bytes(chunk + 2 - len(frame))
+            # The app sends the next frame on MULTREOK and stops on MULTCPOK,
+            # whichever frame it arrives after.  ISP-ABE09B (TR2309R012-01)
+            # sends MULTCPOK after the first of two 20 byte frames.
+            ack = self._expect_ack(
+                "MULTREOK or MULTCPOK",
+                lambda data: self._is_ack(data, b"MULTREOK") or self._is_ack(data, b"MULTCPOK"),
+            )
+            done = self._expect_ack("MULTCPOK", b"MULTCPOK")
+            LOGGER.debug(
+                "%s: colour list frame %s/%s (MTU %s, reported %r): %s",
+                self.name, index + 1, len(frames), mtu, reported_mtu, bytearray_to_hex_format(frame),
+            )
+            await self._write_colour_data(frame)
+            await self._wait_ack(ack)
+            finished = done[2].is_set()
+            if done in self._ack_waiters:
+                self._ack_waiters.remove(done)
+            if finished and index < len(frames) - 1:
+                LOGGER.debug("%s: MULTCPOK after frame %s, not sending the rest, as the app does", self.name, index + 1)
+                break
+
+    @retry_bluetooth_connection_error
+    async def write_colour_data_type2_legacy(self):
+        """TYPE2_LEGACY: the colour list exactly as sent up to 0.0.13.2."""
+        brightness_pct = (self._brightness / 255) * 100
+        colour_data = [7 * 3, 0]
+        for i in range(7):
+            r, g, b = colorsys.hsv_to_rgb(i * int(360 / 7) / 360, 1, brightness_pct / 100.0)
+            colour_data += [int(r * 255), int(g * 255), int(b * 255)]
+        await self._write_colour_data(colour_data)
+
+    @retry_bluetooth_connection_error
+    async def _write_light_type1(self, brightness: int):
+        """TYPE1 brightness: 06 LIGHT v, v = 1-100."""
+        packet = bytearray(COMMAND_BYTES["TYPE1"]["light_bytes"])
+        packet[COMMAND_BYTES["TYPE1"]["light_offset"]] = self._light_pct(brightness)
+        await self._write(packet)
+
+    @staticmethod
+    def _speed_packet_type1(speed: int) -> bytearray:
+        packet = bytearray(COMMAND_BYTES["TYPE1"]["speed_bytes"])
+        packet[COMMAND_BYTES["TYPE1"]["speed_offset"]] = max(0, min(100, speed))
+        return packet
+
+    @retry_bluetooth_connection_error
+    async def _write_speed_type1(self, speed: int):
+        """TYPE1 effect speed: 06 SPEED v (v = 0-100), then LIGHT v 50 ms later.
+
+        That pair is what the ideal LED+ app sends when its speed slider moves.
+        """
+        await self._write(self._speed_packet_type1(speed))
+        await asyncio.sleep(0.05)
+        await self._write_light_type1(self._brightness)
+
     @retry_bluetooth_connection_error
     async def write_colour_data_type1(self, effect_id: int):
-        packet1 = bytearray.fromhex("0E 45 46 46 01 07 03 FF 00 00 FF 80 00 FF FF 00")
-        packet2 = bytearray.fromhex("0E 45 46 46 01 07 13 00 FF 00 00 FF FF 00 00 FF")
-        packet3 = bytearray.fromhex("0E 45 46 46 01 07 21 80 00 FF 00 00 00 00 00 00")
-        packet1[4] = effect_id
-        packet2[4] = effect_id
-        packet3[4] = effect_id
-        await self._write(packet1)
-        await self._write(packet2)
-        await self._write(packet3)
-    
-    @retry_bluetooth_connection_error
-    async def write_colour_data_type2(self):
-        # This is sent after switching to an effect to tell the device what sort of pattern to show.
-        # In the app you can edit this yourself, but HA doesn't have the UI for such a thing
-        # so for now I'm just going to hardcode it to a rainbow pattern.  You could change this to
-        # whatever you want, but for an effect the maximum length is 7 colours.
-        brightness_pct = (self._brightness / 255) * 100
-        colour_list = []
-        colour_divisions = int(360 / 7)
-        for i in range(7):
-            h = i * colour_divisions
-            r, g, b = colorsys.hsv_to_rgb(h / 360, 1, brightness_pct / 100.0)
-            r = int(r * 255)
-            g = int(g * 255)
-            b = int(b * 255)
-            colour_list.append((r, g, b))
-        #print(f"Colour list: {colour_list}")
-        length = len(colour_list)
-        colour_data = []
-        colour_data.append(length*3) # 3 bytes per colour
-        colour_data.append(0) # Don't know what this is, perhaps just a separator
-        for colour in colour_list:
-            colour_data.append(colour[0])
-            colour_data.append(colour[1])
-            colour_data.append(colour[2])
-        await self._write_colour_data(colour_data)
-    
-    @retry_bluetooth_connection_error
-    async def write_colour_data(self, effect_id: int):
-        # This is sent after switching to an effect to tell the device what sort of pattern to show.
-        # In the app you can edit this yourself, but HA doesn't have the UI for such a thing
-        # so for now I'm just going to hardcode it to a rainbow pattern.  You could change this to
-        # whatever you want, but for an effect the maximum length is 7 colours.
-        # brightness_pct = (self._brightness / 255) * 100
-        # colour_list = []
-        # colour_divisions = int(360 / 7)
-        # for i in range(7):
-        #     h = i * colour_divisions
-        #     r, g, b = colorsys.hsv_to_rgb(h / 360, 1, brightness_pct / 100.0)
-        #     r = int(r * 255)
-        #     g = int(g * 255)
-        #     b = int(b * 255)
-        #     colour_list.append((r, g, b))
-        # #print(f"Colour list: {colour_list}")
-        # length = len(colour_list)
-        # colour_data = []
-        # colour_data.append(length*3) # 3 bytes per colour
-        # colour_data.append(0) # Don't know what this is, perhaps just a separator
-        # for colour in colour_list:
-        #     colour_data.append(colour[0])
-        #     colour_data.append(colour[1])
-        #     colour_data.append(colour[2])
-        packet1 = bytearray.fromhex("0E 45 46 46 01 07 03 FF 00 00 FF 80 00 FF FF 00")
-        packet2 = bytearray.fromhex("0E 45 46 46 01 07 13 00 FF 00 00 FF FF 00 00 FF")
-        packet3 = bytearray.fromhex("0E 45 46 46 01 07 21 80 00 FF 00 00 00 00 00 00")
-        packet1[4] = effect_id
-        packet2[4] = effect_id
-        packet3[4] = effect_id
-        await self._write(packet1)
-        await self._write(packet2)
-        await self._write(packet3)
-        # await self._write_colour_data(colour_data)
+        """TYPE1 effect: EFF frames (ledlight Agreement.getLedEffect / EffectAgreement).
+
+        0E 'EFF' [4] mode, [5] number of colours, [6] frame index << 4 |
+        colours in this frame, then up to 3 colours (9 bytes).  The app sends
+        the next frame when the light acks the last one (06 'EFF' n 'OK').
+        Up to 0.0.13 HA sent the same three frames without waiting.
+        """
+        palette = EFFECT_PALETTE_TYPE1
+        frames = [palette[i:i + TYPE1_FRAME_COLOURS] for i in range(0, len(palette), TYPE1_FRAME_COLOURS)]
+        for index, colours in enumerate(frames):
+            packet = bytearray(16)
+            packet[0:4] = b"\x0eEFF"
+            packet[4] = effect_id
+            packet[5] = len(palette)
+            packet[6] = (index << 4) | len(colours)
+            for n, colour in enumerate(colours):
+                packet[7 + n * 3:10 + n * 3] = bytes(colour)
+            ack = self._expect_ack(
+                f"EFF frame {index} ack",
+                lambda data: data[1:4] == b"EFF" and data[5:7] == b"OK",
+            )
+            LOGGER.debug("%s: EFF frame %s/%s: %s", self.name, index + 1, len(frames), bytearray_to_hex_format(packet))
+            await self._write(packet)
+            await self._wait_ack(ack)
+
+    async def set_second_colour(self, hs_col=None, on: bool = True):
+        """The "Second colour" light: colour 2 of the TYPE2 styles."""
+        if hs_col is not None:
+            self._second_hs_color = hs_col
+        self._second_on = on
+        if self.style_active and self._is_on:
+            await self.set_effect(self._effect, self._brightness)
+        else:
+            self._notify_update()
 
     @retry_bluetooth_connection_error
     async def turn_on(self):
@@ -933,6 +1271,20 @@ class IDEALLEDInstance:
         speed = max(1, min(100, speed))
         self._effect_speed = speed
         LOGGER.debug(f"Effect speed set to {speed}")
-        # If an effect is currently active, reapply it with the new speed
-        if self._effect is not None:
+        if self._effect is None:
+            return  # stored, and sent with the next effect
+        if self.picture_showing:
+            # The picture's speed is the paint motion's: keep the card in step
+            self._paint_motion = self._paint_motion.updated({"speed": speed})
+            self._paint_changed()
+            if self._command_type == "TYPE1":
+                await self._write(self._speed_packet_type1(speed))
+            else:
+                await self.show_picture()  # TYPE2 speed is in every LED's command
+            return
+        if self._command_type == "TYPE1":
+            # TYPE1 has its own SPEED command, no need to resend the effect
+            await self._write_speed_type1(speed)
+        else:
+            # TYPE2 carries the speed inside the effect packet, so reapply it
             await self.set_effect(self._effect, self._brightness)
