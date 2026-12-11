@@ -73,13 +73,15 @@ serpentine: true   # optional, strips only: every other row right to left, as th
 mirror: false      # optional, trees and matrix lights: flip left and right
 ```
 
-Pick a colour and tap or drag across the LEDs.  Tapping an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion setting, an effects tab, and a **Copy automation** button that gives you a ready-made action for the picture on screen.
+Pick a colour and tap or drag across the LEDs.  Tapping an LED that already has the brush colour turns it off; right click (or a long press) erases.  The card also has fill, clear, a colour picker, **Send all** (for when the light and Home Assistant disagree), the motion and speed settings, an effects tab, and a **Copy automation** button that gives you a ready-made action for the picture on screen.
+
+On strips, garlands and curtains every LED has its own motion.  Pick the **Motion** tool and tap a lit LED to cycle it through still, breathe and flash; a small badge on the LED shows its motion.  Painting a new colour keeps the LED's motion.  The speed applies to every moving LED.  Trees and matrix lights have one motion for the whole picture, picked on the motion tab.
 
 **Actions.**
 
-- `ideal_led.paint_leds`: one colour on some LEDs, for example `leds: "1-10, 15"` and `rgb_color: [255, 0, 0]`.  `erase: true` turns them off, `replace: true` turns off every LED not listed.
-- `ideal_led.set_paint_pattern`: a whole picture as one line, one colour per LED from LED 1: `"#FF0000*15, #0000FF*45, off*10"`.  `*N` repeats a colour, `off` or `-` is an LED off, and LEDs after the end are turned off.
-- `ideal_led.set_paint_motion`: how the picture moves, and its speed.
+- `ideal_led.paint_leds`: one colour on some LEDs, for example `leds: "1-10, 15"` and `rgb_color: [255, 0, 0]`.  `erase: true` turns them off, `replace: true` turns off every LED not listed.  On strips and curtains `motion: flash` (or `breathe`, `still`) sets those LEDs' motion.
+- `ideal_led.set_paint_pattern`: a whole picture as one line, one colour per LED from LED 1: `"#FF0000*15, #0000FF*45, off*10"`.  `*N` repeats a colour, `off` or `-` is an LED off, and LEDs after the end are turned off.  On strips and curtains a colour can carry a motion: `"#FF0000:flash*5, #FFFFFF:breathe*5"`.
+- `ideal_led.set_paint_motion`: the speed, and a motion for the whole picture (on strips and curtains every lit LED takes it).
 
 The picture is the light's **Picture** effect.  A colour or another effect replaces it on the light, and picking **Picture** from the effect list shows it again.  Home Assistant keeps the picture (the lights can't report it), so it survives a restart.
 
@@ -87,9 +89,9 @@ The picture is the light's **Picture** effect.  A colour or another effect repla
 
 | | Strips, garlands, curtains (TYPE2, `ISP-`) | Trees and matrix lights (TYPE1, `IDL-`, `ULK-`) |
 |---|---|---|
-| How it's sent | one command per LED, about 30 ms each | the whole picture at once, under a second |
+| How it's sent | a whole picture in one upload; a few changed LEDs one command each | the whole picture at once, under a second |
 | Layout in the card | a strip, wrapped into rows | a fixed grid: 20 x 20 for trees and the first curtains, 16 x 16 up to 64 x 16 for the newer types |
-| Motions | still, breathe, flash | still, blink, move left, right, up, down |
+| Motions | still, breathe, flash, for each LED | still, blink, move left, right, up, down, for the whole picture |
 | LED count | from the light, or the **Pixel painting: number of LEDs** option | from the light's type |
 | Tested | yes, on an `ISP-` curtain | from the app's code and issue #48's tree; testers wanted |
 
