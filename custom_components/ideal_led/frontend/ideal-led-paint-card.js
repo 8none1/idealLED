@@ -63,6 +63,7 @@ const STRINGS = {
     pattern: "Pattern", pattern_current: "This picture as a pattern", copy_pattern: "Copy pattern", copied: "Copied",
     copy_failed: "Could not copy: select the text and copy it by hand.", pattern_paste: "Paste a pattern", apply_pattern: "Apply",
     pattern_help: "One colour per LED from LED 1, such as #FF0000*15, #0000FF*45. off or - turns an LED off. Apply replaces the whole picture.", automation: "For an automation", copy_automation: "Copy automation",
+    motion_tool: "Motion", legend: "Motion tool: tap a lit LED to change its motion. Marks:", moving_count: "{moving} moving",
     motions: {
       still: "No motion", breathe: "Breathe", flash: "Flash", blink: "Blink",
       move_left: "Move left", move_right: "Move right", move_up: "Move up", move_down: "Move down",
@@ -86,6 +87,7 @@ const STRINGS = {
     pattern: "Wzór", pattern_current: "Ten rysunek jako wzór", copy_pattern: "Kopiuj wzór", copied: "Skopiowano",
     copy_failed: "Nie udało się skopiować: zaznacz tekst i skopiuj go ręcznie.", pattern_paste: "Wklej wzór", apply_pattern: "Zastosuj",
     pattern_help: "Jeden kolor na diodę od diody 1, np. #FF0000*15, #0000FF*45. off lub - gasi diodę. Zastosuj zastępuje cały rysunek.", automation: "Do automatyzacji", copy_automation: "Kopiuj automatyzację",
+    motion_tool: "Ruch", legend: "Narzędzie Ruch: dotknij świecącej diody, aby zmienić jej ruch. Oznaczenia:", moving_count: "{moving} w ruchu",
     motions: {
       still: "Bez ruchu", breathe: "Oddychanie", flash: "Błysk", blink: "Mruganie",
       move_left: "W lewo", move_right: "W prawo", move_up: "W górę", move_down: "W dół",
@@ -109,6 +111,7 @@ const STRINGS = {
     pattern: "Muster", pattern_current: "Dieses Bild als Muster", copy_pattern: "Muster kopieren", copied: "Kopiert",
     copy_failed: "Kopieren fehlgeschlagen: Den Text markieren und von Hand kopieren.", pattern_paste: "Muster einfügen", apply_pattern: "Anwenden",
     pattern_help: "Eine Farbe pro LED ab LED 1, etwa #FF0000*15, #0000FF*45. off oder - schaltet eine LED aus. Anwenden ersetzt das ganze Bild.", automation: "Für eine Automatisierung", copy_automation: "Automatisierung kopieren",
+    motion_tool: "Bewegung", legend: "Werkzeug Bewegung: Auf eine leuchtende LED tippen, um ihre Bewegung zu ändern. Zeichen:", moving_count: "{moving} in Bewegung",
     motions: {
       still: "Keine Bewegung", breathe: "Atmen", flash: "Blitzen", blink: "Blinken",
       move_left: "Nach links", move_right: "Nach rechts", move_up: "Nach oben", move_down: "Nach unten",
@@ -132,6 +135,7 @@ const STRINGS = {
     pattern: "Patrón", pattern_current: "Este dibujo como patrón", copy_pattern: "Copiar patrón", copied: "Copiado",
     copy_failed: "No se pudo copiar: selecciona el texto y cópialo a mano.", pattern_paste: "Pega un patrón", apply_pattern: "Aplicar",
     pattern_help: "Un color por LED desde el LED 1, por ejemplo #FF0000*15, #0000FF*45. off o - apaga un LED. Aplicar reemplaza todo el dibujo.", automation: "Para una automatización", copy_automation: "Copiar automatización",
+    motion_tool: "Movimiento", legend: "Herramienta Movimiento: toca un LED encendido para cambiar su movimiento. Marcas:", moving_count: "{moving} en movimiento",
     motions: {
       still: "Sin movimiento", breathe: "Respiración", flash: "Destello", blink: "Parpadeo",
       move_left: "Hacia la izquierda", move_right: "Hacia la derecha", move_up: "Hacia arriba", move_down: "Hacia abajo",
@@ -155,6 +159,7 @@ const STRINGS = {
     pattern: "Motif", pattern_current: "Ce dessin sous forme de motif", copy_pattern: "Copier le motif", copied: "Copié",
     copy_failed: "Copie impossible : sélectionnez le texte et copiez-le à la main.", pattern_paste: "Collez un motif", apply_pattern: "Appliquer",
     pattern_help: "Une couleur par LED à partir de la LED 1, par exemple #FF0000*15, #0000FF*45. off ou - éteint une LED. Appliquer remplace tout le dessin.", automation: "Pour une automatisation", copy_automation: "Copier l'automatisation",
+    motion_tool: "Mouvement", legend: "Outil Mouvement : touchez une LED allumée pour changer son mouvement. Repères :", moving_count: "{moving} en mouvement",
     motions: {
       still: "Aucun mouvement", breathe: "Respiration", flash: "Flash", blink: "Clignotement",
       move_left: "Vers la gauche", move_right: "Vers la droite", move_up: "Vers le haut", move_down: "Vers le bas",
@@ -178,6 +183,7 @@ const STRINGS = {
     pattern: "Padrão", pattern_current: "Este desenho como padrão", copy_pattern: "Copiar padrão", copied: "Copiado",
     copy_failed: "Não foi possível copiar: selecione o texto e copie-o à mão.", pattern_paste: "Cole um padrão", apply_pattern: "Aplicar",
     pattern_help: "Uma cor por LED a partir do LED 1, por exemplo #FF0000*15, #0000FF*45. off ou - desliga um LED. Aplicar substitui todo o desenho.", automation: "Para uma automação", copy_automation: "Copiar automação",
+    motion_tool: "Movimento", legend: "Ferramenta Movimento: toque num LED aceso para mudar o movimento do LED. Marcas:", moving_count: "{moving} em movimento",
     motions: {
       still: "Sem movimento", breathe: "Respiração", flash: "Flash", blink: "Piscar",
       move_left: "Para a esquerda", move_right: "Para a direita", move_up: "Para cima", move_down: "Para baixo",
@@ -201,12 +207,36 @@ function css(colour) {
 
 const sameColour = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
+// Per-LED motion marks, drawn as a small badge on the LED (canvas) and in the
+// legend (SVG). Coordinates are in units of the badge radius, centre 0,0.
+const BREATHE_WAVE = "M-0.6 0 Q-0.3 -0.7 0 0 Q0.3 0.7 0.6 0";
+const FLASH_BOLT = [[0.15, -0.7], [-0.4, 0.1], [-0.02, 0.1], [-0.15, 0.7], [0.4, -0.1], [0.02, -0.1]];
+const MARKED_MOTIONS = ["breathe", "flash"];
+
+function markSvg(motion) {
+  let glyph;
+  if (motion === "breathe") {
+    glyph = `<path d="${BREATHE_WAVE}" fill="none" stroke="#fff" stroke-width="0.24" stroke-linecap="round"/>`;
+  } else if (motion === "flash") {
+    glyph = `<path d="M${FLASH_BOLT.map((p) => p.join(" ")).join(" L")} Z" fill="#fff"/>`;
+  } else {
+    glyph = `<circle r="0.3" fill="#fff"/>`;
+  }
+  return `<svg class="mark" viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true">`
+    + `<circle r="0.95" fill="rgba(0,0,0,0.8)" stroke="#fff" stroke-width="0.12"/>${glyph}</svg>`;
+}
+
 class IdealLedPaintCard extends HTMLElement {
   constructor() {
     super();
-    this._pixels = new Map();   // picture from the integration: led -> [h, s, v]
-    this._pending = new Map();  // changes not sent yet: led -> [h, s, v] | null
-    this._inflight = new Map(); // changes being sent
+    // Picture from the integration: led -> [h, s, v, motion]. Lights without
+    // per-LED motion: the motion is always "still" and is never sent.
+    this._pixels = new Map();
+    // Changes not sent yet: led -> [h, s, v] (keeps the LED's motion),
+    // [h, s, v, motion] (sets the motion) or null (off, drops the motion).
+    this._pending = new Map();
+    this._inflight = new Map(); // changes being sent, as _pending
+    this._perLed = false;       // the light has a motion per LED
     this._ledCount = 0;
     this._supported = true;
     this._brush = [0, 100, 100];
@@ -346,8 +376,12 @@ class IdealLedPaintCard extends HTMLElement {
   _onPicture(msg) {
     this._supported = msg.supported !== false;
     this._ledCount = msg.led_count || 0;
-    this._pixels = new Map((msg.pixels || []).map(([led, h, s, v]) => [led, [h, s, v]]));
+    this._perLed = msg.per_led_motion === true;
+    // A missing 5th element means "still".
+    this._pixels = new Map((msg.pixels || []).map(([led, h, s, v, m]) => [
+      led, [h, s, v, this._perLed && typeof m === "string" ? m : "still"]]));
     if (Array.isArray(msg.motions)) this._motions = msg.motions;
+    if (!this._perLed && this._tool === "motion") this._setTool("brush");
     if (Array.isArray(msg.directional_motions)) this._directional = msg.directional_motions;
     this._usesDensity = msg.uses_density === true;
     this._grid = this._validGrid(msg.grid);
@@ -381,17 +415,60 @@ class IdealLedPaintCard extends HTMLElement {
 
   // ----- picture -----
 
+  // The LED's colour [h, s, v] (never the motion), or null when off.
   _colourOf(led) {
-    if (this._pending.has(led)) return this._pending.get(led);
-    if (this._inflight.has(led)) return this._inflight.get(led);
-    return this._pixels.get(led) || null;
+    let entry;
+    if (this._pending.has(led)) entry = this._pending.get(led);
+    else if (this._inflight.has(led)) entry = this._inflight.get(led);
+    else entry = this._pixels.get(led);
+    return entry ? entry.slice(0, 3) : null;
   }
 
-  _set(led, colour) {
-    if (sameColour(this._colourOf(led), colour) || (!colour && !this._colourOf(led))) return;
-    this._pending.set(led, colour);
+  // The LED's motion, as the server will see it once our changes land: off
+  // drops the motion, a colour-only change keeps the one underneath.
+  _motionOf(led) {
+    for (const layer of [this._pending, this._inflight, this._pixels]) {
+      if (!layer.has(led)) continue;
+      const entry = layer.get(led);
+      if (!entry) return "still";
+      if (entry.length > 3) return entry[3];
+    }
+    return "still";
+  }
+
+  // value: null (off), [h, s, v] (colour, keeps the motion) or
+  // [h, s, v, motion] (colour and motion; per-LED motion lights only).
+  _set(led, value) {
+    const current = this._colourOf(led);
+    if (!value) {
+      if (!current) return;
+    } else if (sameColour(current, value) && (value.length < 4 || value[3] === this._motionOf(led))) {
+      return;
+    }
+    // A colour-only change on top of an unsent motion change keeps that motion.
+    const queued = this._pending.get(led);
+    if (value && value.length < 4 && queued && queued.length > 3) value = [...value, queued[3]];
+    this._pending.set(led, value);
     this._schedule();
     this._draw();
+  }
+
+  // Motion tool: step a lit LED to the next motion in the light's list.
+  _cycleMotion(led) {
+    const colour = this._colourOf(led);
+    if (!colour || !this._perLed) return;
+    const list = this._motions.length ? this._motions : ["still"];
+    const next = list[(list.indexOf(this._motionOf(led)) + 1) % list.length];
+    this._set(led, [...colour, next]);
+  }
+
+  _movingCount() {
+    if (!this._perLed) return 0;
+    let moving = 0;
+    for (let led = 1; led <= this._ledCount; led++) {
+      if (this._colourOf(led) && this._motionOf(led) !== "still") moving++;
+    }
+    return moving;
   }
 
   _usedColours() {
@@ -491,7 +568,11 @@ class IdealLedPaintCard extends HTMLElement {
   _shift(delta) {
     const count = this._ledCount;
     const colours = [];
-    for (let led = 1; led <= count; led++) colours[led] = this._colourOf(led);
+    // Per-LED motion lights: the motions move with the colours.
+    for (let led = 1; led <= count; led++) {
+      const colour = this._colourOf(led);
+      colours[led] = colour && this._perLed ? [...colour, this._motionOf(led)] : colour;
+    }
     for (let led = 1; led <= count; led++) {
       const from = ((((led - 1 - delta) % count) + count) % count) + 1;
       this._set(led, colours[from] ? [...colours[from]] : null);
@@ -576,15 +657,18 @@ class IdealLedPaintCard extends HTMLElement {
       this._setTool("brush");
       return;
     }
-    let erase = this._tool === "eraser" || event.button === 2;
-    if (!erase && sameColour(this._colourOf(led), this._brush)) erase = true;
-    this._drag = { erase, led, x: event.clientX, y: event.clientY };
+    // Motion tool: each LED steps once per stroke. Right button still erases.
+    const motion = this._tool === "motion" && this._perLed && event.button !== 2;
+    let erase = !motion && (this._tool === "eraser" || event.button === 2);
+    if (!motion && !erase && sameColour(this._colourOf(led), this._brush)) erase = true;
+    this._drag = { erase, motion, done: new Set([led]), led, x: event.clientX, y: event.clientY };
     try {
       this._canvas.setPointerCapture(event.pointerId);
     } catch (err) {
       // Not an active pointer (synthetic event): painting works without capture.
     }
-    this._set(led, erase ? null : [...this._brush]);
+    if (motion) this._cycleMotion(led);
+    else this._set(led, erase ? null : [...this._brush]);
   }
 
   _onPointerMove(event) {
@@ -596,7 +680,13 @@ class IdealLedPaintCard extends HTMLElement {
     for (let i = 1; i <= steps; i++) {
       const point = { clientX: x + ((event.clientX - x) * i) / steps, clientY: y + ((event.clientY - y) * i) / steps };
       const led = this._ledAt(point);
-      if (led !== null && led !== this._drag.led) {
+      if (led === null) continue;
+      if (this._drag.motion) {
+        if (!this._drag.done.has(led)) {
+          this._drag.done.add(led);
+          this._cycleMotion(led);
+        }
+      } else if (led !== this._drag.led) {
         this._drag.led = led;
         this._set(led, this._drag.erase ? null : [...this._brush]);
       }
@@ -702,6 +792,11 @@ class IdealLedPaintCard extends HTMLElement {
           color: var(--primary-text-color); }
         .pattern .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
         .pattern .copied { font-size: 0.85em; color: var(--secondary-text-color); }
+        .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -4px 0 8px;
+          font-size: 0.8em; color: var(--secondary-text-color); }
+        .legend .marks { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+        .legend .marks > span { display: inline-flex; align-items: center; gap: 3px; }
+        .legend svg.mark { width: 14px; height: 14px; }
         .help { margin-top: 10px; font-size: 0.8em; color: var(--secondary-text-color); }
         @container (max-width: 480px) {
           ha-card { padding: 10px 10px 12px; }
@@ -724,11 +819,13 @@ class IdealLedPaintCard extends HTMLElement {
             <button data-tool="brush"><ha-icon icon="mdi:brush"></ha-icon><span data-text="brush"></span></button>
             <button data-tool="eraser"><ha-icon icon="mdi:eraser"></ha-icon><span data-text="eraser"></span></button>
             <button data-tool="picker"><ha-icon icon="mdi:eyedropper"></ha-icon><span data-text="picker"></span></button>
+            <button data-tool="motion" hidden><ha-icon icon="mdi:motion-play-outline"></ha-icon><span data-text="motion_tool"></span></button>
             <span class="spacer"></span>
             <button data-action="fill"><ha-icon icon="mdi:format-color-fill"></ha-icon><span data-text="fill"></span></button>
             <button data-action="clear"><ha-icon icon="mdi:delete-outline"></ha-icon><span data-text="clear"></span></button>
             <button data-action="send"><ha-icon icon="mdi:send"></ha-icon><span data-text="send_all"></span></button>
           </div>
+          <div class="legend" hidden><span data-text="legend"></span><span class="marks"></span></div>
           <canvas></canvas>
           <div class="tabs">
             <button data-tab="colour"><ha-icon icon="mdi:palette"></ha-icon><span data-text="colour"></span></button>
@@ -855,6 +952,7 @@ class IdealLedPaintCard extends HTMLElement {
       el.parentElement.setAttribute("aria-label", el.textContent);
     }
     this._renderTabs();
+    this._renderPerLed();
     const entity = this._config && this._config.entity;
     const state = entity && this._hass.states[entity];
     if (!this._ledCount && state && state.attributes.led_count) this._ledCount = state.attributes.led_count;
@@ -905,23 +1003,55 @@ class IdealLedPaintCard extends HTMLElement {
     }
   }
 
+  _motionLabel(name) {
+    const names = STRINGS[this._lang()].motions;
+    // A motion the card has no name for (another light type): tidy the key.
+    return names[name] || STRINGS.en.motions[name]
+      || name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  }
+
+  // Per-LED motion lights: the motion tool and the legend of its marks.
+  _renderPerLed() {
+    if (!this._root) return;
+    this._root.querySelector('[data-tool="motion"]').hidden = !this._perLed;
+    const legend = this._root.querySelector(".legend");
+    legend.hidden = !this._perLed;
+    if (!this._perLed) return;
+    const marked = this._motions.filter((name) => name !== "still");
+    const key = marked.join(",") + this._lang();
+    const marks = legend.querySelector(".marks");
+    if (marks.dataset.key === key) return;
+    marks.dataset.key = key;
+    marks.replaceChildren(...marked.map((name) => {
+      const item = document.createElement("span");
+      item.innerHTML = markSvg(name);
+      item.append(this._motionLabel(name));
+      return item;
+    }));
+  }
+
+  _updateMovingDot() {
+    if (!this._root) return;
+    const moving = this._perLed ? this._movingCount() > 0 : this._motion.name !== "still";
+    this._root.querySelector('[data-tab="motion"] .moving').hidden = !moving;
+  }
+
   _renderMotion() {
     if (!this._root) return;
-    this._root.querySelector('[data-tab="motion"] .moving').hidden = this._motion.name === "still";
+    this._updateMovingDot();
     const select = this._root.querySelector(".motion select");
-    const names = STRINGS[this._lang()] ? STRINGS[this._lang()].motions : STRINGS.en.motions;
     const key = this._motions.join(",") + this._lang();
     if (select.dataset.key !== key) {
       select.dataset.key = key;
       select.replaceChildren(...this._motions.map((name) => {
         const option = document.createElement("option");
         option.value = name;
-        // A motion the card has no name for (another light type): tidy the key.
-        option.textContent = names[name] || STRINGS.en.motions[name]
-          || name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+        option.textContent = this._motionLabel(name);
         return option;
       }));
     }
+    // Per-LED motion lights: the motion tool sets the motions, no picker.
+    this._root.querySelector(".motion label.choice").hidden = this._perLed;
     const motion = this._motion;
     select.value = motion.name;
     const dir = this._root.querySelector(".motion .dir");
@@ -934,9 +1064,11 @@ class IdealLedPaintCard extends HTMLElement {
       input.nextElementSibling.textContent = `${value}%`;
     }
     // Density only when the integration says the light has a density setting,
-    // and then for every motion but still.
-    this._root.querySelector('[data-show="density"]').hidden = !this._usesDensity || motion.name === "still";
-    this._root.querySelector('[data-show="speed"]').hidden = motion.name === "still";
+    // and then for every motion but still. Per-LED motion lights: the speed
+    // (and density) apply to every LED, so always shown.
+    const still = !this._perLed && motion.name === "still";
+    this._root.querySelector('[data-show="density"]').hidden = !this._usesDensity || still;
+    this._root.querySelector('[data-show="speed"]').hidden = still;
   }
 
   _renderEffects() {
@@ -1009,6 +1141,8 @@ class IdealLedPaintCard extends HTMLElement {
       let lit = 0;
       for (let led = 1; led <= this._ledCount; led++) if (this._colourOf(led)) lit++;
       text = this._t("lit", { lit, count: this._ledCount });
+      const moving = this._movingCount();
+      if (moving) text += ` · ${this._t("moving_count", { moving })}`;
     } else text = "";
     status.textContent = text;
     status.classList.toggle("error", !!this._error);
@@ -1078,9 +1212,46 @@ class IdealLedPaintCard extends HTMLElement {
         ctx.fillStyle = light ? "#000" : "#bbb";
         ctx.fillText(String(led), x, y);
       }
+      if (this._perLed && colour) {
+        const motion = this._motionOf(led);
+        if (motion !== "still") this._drawMark(ctx, motion, x + radius * 0.72, y - radius * 0.72, cell);
+      }
     }
+    this._updateMovingDot();
     this._updateStatus();
     this._updateUsed();
+  }
+
+  // A motion badge: dark disc with a white rim and a white glyph, readable on
+  // any LED colour. Same shapes as markSvg() in the legend.
+  _drawMark(ctx, motion, cx, cy, cell) {
+    const r = Math.max(4.5, cell * 0.17);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.12);
+    ctx.strokeStyle = "#fff";
+    ctx.stroke();
+    ctx.scale(r, r);
+    ctx.fillStyle = "#fff";
+    if (motion === "breathe") {
+      ctx.lineWidth = 0.24;
+      ctx.lineCap = "round";
+      ctx.stroke(new Path2D(BREATHE_WAVE));
+    } else if (motion === "flash") {
+      ctx.beginPath();
+      FLASH_BOLT.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   _updateUsed() {

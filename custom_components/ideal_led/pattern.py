@@ -104,7 +104,17 @@ def _parse_colour(token: str) -> Colour | None:
 
 
 def parse_pattern(text: str, led_count: int) -> dict[int, Colour | None]:
-    """A pattern string to a change set for every LED 1 to led_count.
+    """A pattern string to a change set for every LED 1 to led_count (colours only)."""
+    return parse_pattern_with_motions(text, led_count)[0]
+
+
+def parse_pattern_with_motions(
+    text: str, led_count: int
+) -> tuple[dict[int, Colour | None], dict[int, str]]:
+    """A pattern string to a change set for every LED 1 to led_count, and LED motions.
+
+    An entry may name a motion after a colon, "#FF0000:flash*3", for lights
+    with a motion per LED.  The names are not checked here.
 
     LEDs the pattern does not reach map to None (off), so the result replaces
     the whole picture. Entries past led_count are ignored. Raises ValueError
@@ -114,10 +124,15 @@ def parse_pattern(text: str, led_count: int) -> dict[int, Colour | None]:
         raise ValueError("the pattern must be text")
     tokens = [t for t in _SEPARATORS.split(_REPEAT.sub("*", text.strip())) if t]
     changes: dict[int, Colour | None] = {}
+    motions: dict[int, str] = {}
     led = 1
     for position, token in enumerate(tokens, start=1):
         colour_text, star, count_text = token.partition("*")
+        colour_text, colon, motion = colour_text.partition(":")
+        motion = motion.strip().lower()
         try:
+            if colon and not motion:
+                raise ValueError("a motion name is needed after :")
             colour = _parse_colour(colour_text)
             if star:
                 if not count_text.isdigit() or int(count_text) < 1:
@@ -131,14 +146,20 @@ def parse_pattern(text: str, led_count: int) -> dict[int, Colour | None]:
         # at the end of the lamp (and never expand a huge count).
         for _ in range(min(count, max(0, led_count - led + 1))):
             changes[led] = colour
+            if motion and colour is not None:
+                motions[led] = motion
             led += 1
     for rest in range(led, led_count + 1):
         changes[rest] = None
-    return changes
+    return changes, motions
 
 
-def format_pattern(pixels: Mapping[int, Colour], led_count: int) -> str:
+def format_pattern(
+    pixels: Mapping[int, Colour], led_count: int, motions: Mapping[int, str] | None = None
+) -> str:
     """The shortest pattern for a picture: runs of one colour become COLOUR*N.
+
+    LEDs with a motion other than still get it after a colon: #FF0000:flash.
 
     LEDs not in pixels are off. Off LEDs at the end are left out, since the
     pattern turns them off anyway; an empty picture gives "off".
@@ -154,6 +175,9 @@ def format_pattern(pixels: Mapping[int, Colour], led_count: int) -> str:
             if colour not in codes:
                 codes[colour] = hex_from_colour(colour)
             token = codes[colour]
+            motion = (motions or {}).get(led, "still")
+            if motion != "still":
+                token = f"{token}:{motion}"
         if runs and runs[-1][0] == token:
             runs[-1][1] += 1
         else:

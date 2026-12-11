@@ -35,12 +35,54 @@ def test_type2_brightness_scales_colour_and_light_byte():
 
 
 def test_type2_motion_modes_and_speed():
-    flash = paint.type2_pixel_packet(1, (0, 100, 100), paint.Motion(name="flash", speed=30))
-    breathe = paint.type2_pixel_packet(1, (0, 100, 100), paint.Motion(name="breathe", speed=30))
-    still = paint.type2_pixel_packet(1, (0, 100, 100), paint.Motion(name="still", speed=30))
-    assert (flash[8], flash[9]) == (0, 30)
-    assert (breathe[8], breathe[9]) == (1, 30)
-    assert (still[8], still[9]) == (2, 100)
+    def packet(name):
+        return paint.type2_pixel_packet(1, (0, 100, 100), paint.Motion(speed=30), led_motion=name)
+    assert (packet("flash")[8], packet("flash")[9]) == (0, 30)
+    assert (packet("breathe")[8], packet("breathe")[9]) == (1, 30)
+    assert (packet("still")[8], packet("still")[9]) == (2, 100)
+    assert (packet(None)[8], packet(None)[9]) == (2, 100)
+    # An off LED is always still
+    off = paint.type2_pixel_packet(1, None, paint.Motion(speed=30), led_motion="flash")
+    assert off[8:10] == bytes([2, 100])
+
+
+def test_type2_bulk_runs_and_frames():
+    pixels = {1: (0, 100, 100), 2: (0, 100, 100), 4: (240, 100, 100)}
+    runs = paint.type2_bulk_runs(pixels, {4: "breathe"}, 5, paint.Motion(speed=40))
+    assert runs == [
+        bytes([0, 2, 255, 0, 0, 2, 100]),
+        bytes([0, 1, 0, 0, 0, 2, 100]),
+        bytes([0, 1, 0, 0, 255, 1, 40]),
+        bytes([0, 1, 0, 0, 0, 2, 100]),
+    ]
+    small = paint.type2_bulk_frames(runs, 23)
+    # Whole runs only, two per frame (a run split across frames is lost)
+    assert [f[0] for f in small] == [15, 15] and all(len(f) == 16 for f in small)
+    assert small[1][1] == 1 and small[1][2:9] == runs[2]
+    large = paint.type2_bulk_frames(runs, 247)
+    assert len(large) == 1 and large[0][0] == 29 and len(large[0]) == 100
+    assert paint.type2_bulk_start_packet(2).hex(" ") == "04 44 4f 4f 54 02" + " 00" * 10
+    assert paint.type2_bulk_show_packet()[1:9] == b"DTARTCY\x01"
+
+
+def test_pixel_lists_carry_motions():
+    pixels = {1: (0, 100, 100), 2: (10, 50, 50)}
+    entries = paint.pixels_to_list(pixels, {2: "flash"})
+    assert entries == [[1, 0, 100, 100], [2, 10, 50, 50, "flash"]]
+    assert paint.pixels_from_list(entries) == pixels
+    assert paint.motions_from_list(entries) == {2: "flash"}
+    assert paint.changes_from_list(entries, 5) == pixels
+
+
+def test_pattern_motions():
+    changes, motions = pattern.parse_pattern_with_motions("#FF0000:flash*2, #00FF00, off:flash", 5)
+    assert motions == {1: "flash", 2: "flash"}
+    assert changes[4] is None and changes[5] is None
+    text = pattern.format_pattern({led: c for led, c in changes.items() if c}, 5, motions)
+    assert text.startswith("#FF0000:flash*2, #00FF00")
+    assert pattern.parse_pattern_with_motions(text, 5)[1] == motions
+    with pytest.raises(ValueError):
+        pattern.parse_pattern("#FF0000:", 3)
 
 
 def test_type2_session_packets():

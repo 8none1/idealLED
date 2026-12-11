@@ -85,6 +85,8 @@ PAINT_LEDS_FIELDS = {
     vol.Optional(ATTR_BRIGHTNESS, default=255): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
     vol.Optional("erase", default=False): cv.boolean,
     vol.Optional("replace", default=False): cv.boolean,
+    # Strips and curtains: the motion of these LEDs (still, breathe, flash)
+    vol.Optional("motion"): vol.In(list(paint.TYPE2_MOTIONS)),
 }
 
 SET_PAINT_MOTION_FIELDS = {
@@ -125,7 +127,16 @@ async def _async_paint_leds(entity: LightEntity, call: ServiceCall) -> None:
         leds = paint.parse_leds(data.get("leds"), instance.paint_led_count)
     except ValueError as err:
         raise ServiceValidationError(f"leds: {err}") from err
-    ok = await instance.paint_leds({led: colour for led in leds}, replace=data["replace"])
+    led_motions = {}
+    if "motion" in data and colour is not None:
+        led_motions = {led: data["motion"] for led in leds}
+        try:
+            instance.check_led_motions(led_motions)
+        except ValueError as err:
+            raise ServiceValidationError(f"{entity.entity_id}: {err}") from err
+    ok = await instance.paint_leds(
+        {led: colour for led in leds}, replace=data["replace"], led_motions=led_motions
+    )
     # The picture changed even if the send failed
     entity.async_write_ha_state()
     if not ok:
@@ -153,10 +164,14 @@ async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> No
     """ideal_led.set_paint_pattern: a whole picture from a pattern string."""
     instance = _paint_instance(entity, SERVICE_SET_PAINT_PATTERN)
     try:
-        changes = pattern.parse_pattern(call.data.get("pattern") or "", instance.paint_led_count)
+        changes, led_motions = pattern.parse_pattern_with_motions(
+            call.data.get("pattern") or "", instance.paint_led_count
+        )
+        instance.check_led_motions(led_motions)
+        led_motions = paint.pattern_led_motions(changes, led_motions, instance.per_led_motion)
     except ValueError as err:
         raise ServiceValidationError(f"pattern: {err}") from err
-    ok = await instance.paint_leds(changes, replace=True)
+    ok = await instance.paint_leds(changes, replace=True, led_motions=led_motions)
     # The picture changed even if the send failed
     entity.async_write_ha_state()
     if not ok:

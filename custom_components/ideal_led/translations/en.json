@@ -101,6 +101,10 @@
         "replace": {
           "name": "Replace",
           "description": "Turn off every LED not in LEDs."
+        },
+        "motion": {
+          "name": "Motion",
+          "description": "Strips, garlands and curtains: how these LEDs move (still, breathe, flash). Each LED keeps its own."
         }
       }
     },
@@ -110,7 +114,7 @@
       "fields": {
         "motion": {
           "name": "Motion",
-          "description": "Strips and curtains: still, breathe, flash. Trees and matrix lights: still, blink, move_left, move_right, move_up, move_down."
+          "description": "Strips and curtains: still, breathe or flash, given to every lit LED. Trees and matrix lights: still, blink, move_left, move_right, move_up, move_down."
         },
         "speed": {
           "name": "Speed",
@@ -124,7 +128,7 @@
       "fields": {
         "pattern": {
           "name": "Pattern",
-          "description": "One colour per LED from LED 1: \"#FF0000*15, #0000FF*45, off*10\". LEDs past the end are turned off."
+          "description": "One colour per LED from LED 1: \"#FF0000*15, #0000FF*45, off*10\". On strips and curtains a colour can carry a motion: \"#FF0000:flash*5\". LEDs past the end are turned off."
         }
       }
     }

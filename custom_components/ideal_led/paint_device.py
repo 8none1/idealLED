@@ -42,6 +42,10 @@ class PaintMixin:
 
     def _init_paint(self, led_count_override: int = 0) -> None:
         self._paint_pixels: dict[int, Colour] = {}
+        # TYPE2: each lit LED's own motion when not still (the app's per-LED mode)
+        self._paint_led_motions: dict[int, str] = {}
+        # Set when a TYPE2 light does not answer the bulk upload: paint LED by LED
+        self._paint_bulk_unsupported = False
         self._paint_motion = Motion()
         self._paint_listeners: list[Callable[[], None]] = []
         # True when the light may be showing something other than the
@@ -117,6 +121,23 @@ class PaintMixin:
         return self._paint_motion
 
     @property
+    def per_led_motion(self) -> bool:
+        """TYPE2 lights take a motion per LED; TYPE1 one MODE for the picture."""
+        return self.supports_paint and self._command_type != "TYPE1"
+
+    @property
+    def paint_led_motions(self) -> dict[int, str]:
+        return dict(self._paint_led_motions)
+
+    def check_led_motions(self, led_motions: Mapping[int, str]) -> None:
+        """ValueError unless every name is a per-LED motion of this light."""
+        if led_motions and not self.per_led_motion:
+            raise ValueError("this light has one motion for the whole picture, not one per LED")
+        for led, name in led_motions.items():
+            if name not in self.paint_protocol.motions:
+                raise ValueError(f"unknown motion {name!r} for LED {led}")
+
+    @property
     def paint_motion_names(self) -> list[str]:
         return self.paint_protocol.motion_names
 
@@ -136,11 +157,18 @@ class PaintMixin:
         """The current motion with settings merged.  ValueError for a bad one."""
         return self._paint_motion.updated(settings, self.paint_protocol)
 
-    def restore_paint(self, pixels: Mapping[int, Colour], motion: Motion) -> None:
+    def restore_paint(
+        self, pixels: Mapping[int, Colour], motion: Motion,
+        led_motions: Mapping[int, str] | None = None,
+    ) -> None:
         """Load the stored picture at start-up.  Sends nothing."""
         # Not cut to the LED count: at start-up the advert (and so the grid
         # or count) may not be known yet.  Sends only use LEDs that exist.
         self._paint_pixels = dict(pixels)
+        self._paint_led_motions = {
+            led: name for led, name in (led_motions or {}).items()
+            if led in self._paint_pixels and name in paint.TYPE2_MOTIONS and name != "still"
+        }
         if motion.name not in self.paint_protocol.motions:
             motion = paint.Motion(speed=motion.speed)
         self._paint_motion = motion
@@ -174,15 +202,21 @@ class PaintMixin:
         full: bool = False,
         replace: bool = False,
         motion: Motion | None = None,
+        led_motions: Mapping[int, str] | None = None,
     ) -> bool:
         """Apply changes to the picture and show it.  Returns False if a send failed.
+
+        led_motions sets the motion of single LEDs (TYPE2; check them with
+        check_led_motions first).  A lit LED not in it keeps its motion.
 
         The picture is updated at once, so the card and storage follow it even
         when the light is out of reach; the next send is then a full one.
         Calls that queue up behind a slow send (a long drag on the card) are
         merged: only the last one waiting sends, with everything changed since.
         """
-        self._paint_update_state(changes, full=full, replace=replace, motion=motion)
+        self._paint_update_state(
+            changes, full=full, replace=replace, motion=motion, led_motions=led_motions
+        )
         self._paint_generation += 1
         generation = self._paint_generation
         async with self.command_lock:
@@ -208,6 +242,7 @@ class PaintMixin:
         full: bool = False,
         replace: bool = False,
         motion: Motion | None = None,
+        led_motions: Mapping[int, str] | None = None,
     ) -> None:
         """Change the stored picture and note what has to be sent."""
         count = self.paint_led_count or 0
@@ -218,12 +253,32 @@ class PaintMixin:
                 **changes,
             }
         new_pixels, effective = paint.apply_changes(self._paint_pixels, changes)
+        dirty = set(effective)
         if motion is not None and motion != self._paint_motion:
-            # The motion is part of every LED's command (TYPE2) or the upload
+            # The speed is part of every LED's command (TYPE2) or the upload
             full = True
+            if self.per_led_motion and motion.name != self._paint_motion.name:
+                # A motion for the whole picture: every lit LED takes it
+                self._paint_led_motions = {
+                    led: motion.name for led in new_pixels
+                } if motion.name != "still" else {}
             self._paint_motion = motion
+        # LEDs turned off lose their motion
+        for led in list(self._paint_led_motions):
+            if led not in new_pixels:
+                del self._paint_led_motions[led]
+        if self.per_led_motion:
+            for led, name in (led_motions or {}).items():
+                if led not in new_pixels:
+                    continue
+                if self._paint_led_motions.get(led, "still") != name:
+                    dirty.add(led)
+                if name == "still":
+                    self._paint_led_motions.pop(led, None)
+                else:
+                    self._paint_led_motions[led] = name
         self._paint_pixels = new_pixels
-        self._paint_dirty.update(effective)
+        self._paint_dirty.update(dirty)
         self._paint_dirty_full = self._paint_dirty_full or full
         self._paint_changed()
 
@@ -241,13 +296,18 @@ class PaintMixin:
         self._notify_update()
 
     async def _paint_send_type2(self, effective: Mapping[int, Colour | None], *, full: bool) -> None:
-        """DEN 00 (only when the light shows something else), DOOD per LED, DSTOP 01.
+        """Send a TYPE2 picture: one bulk upload, or DOOD per LED, whichever is fewer messages.
 
-        Tested on ISP-ABE09B: DEN 00 blanks the light; DOOD is acked DOODOK
-        (30 LEDs in 0.9 s); DSTOP 01 keeps the drawing, also across off and on.
-        After a plain colour the light still holds its old drawing and shows
-        the colour through LEDs never painted, so after DEN every LED is sent,
-        black for off.
+        Tested on ISP-ABE09B:
+        - Bulk (DOOT, frames of whole runs on ...960a, DOOTCP, DTARTCY 01)
+          shows the whole picture at once, each run with its own motion,
+          through an MTU of 23 when each frame holds whole runs.
+        - DEN 00 blanks the light; DOOD is acked DOODOK; DSTOP 01 keeps the
+          drawing, also across off and on, and DOODs after a bulk upload
+          change just their LEDs.
+        - After a plain colour the light still holds its old drawing and
+          shows the colour through LEDs never painted, so a repaint sends
+          every LED (black for off), after DEN when not by bulk.
         """
         count = self.paint_led_count or 0
         blank = self._paint_stale
@@ -257,12 +317,27 @@ class PaintMixin:
         if not leds and not blank:
             return
         scale = (self._brightness if self._brightness is not None else 255) / 255
+        if not self._paint_bulk_unsupported:
+            runs = paint.type2_bulk_runs(
+                self._paint_pixels, self._paint_led_motions, count, self._paint_motion,
+                scale, self._gamma,
+            )
+            frames = paint.type2_bulk_frames(runs, getattr(self._client, "mtu_size", None))
+            # DOOT, the frames, DOOTCP, DTARTCY against DEN?, the DOODs, DSTOP
+            if len(frames) + 3 < len(leds) + (1 if blank else 0) + 1:
+                if await self._paint_send_type2_bulk(frames):
+                    LOGGER.debug(
+                        "%s: painted %s LEDs in one upload (%s runs, %s frames)",
+                        self.name, count, len(runs), len(frames),
+                    )
+                    return
         if blank:
             await self._write(paint.type2_enter_packet())
         acked = True
         for led in leds:
             packet = paint.type2_pixel_packet(
-                led, self._paint_pixels.get(led), self._paint_motion, scale, self._gamma
+                led, self._paint_pixels.get(led), self._paint_motion, scale, self._gamma,
+                led_motion=self._paint_led_motions.get(led),
             )
             if acked:
                 waiter = self._expect_ack("DOODOK", b"DOODOK")
@@ -280,6 +355,30 @@ class PaintMixin:
         LOGGER.debug(
             "%s: painted %s LED(s)%s", self.name, len(leds), " after DEN" if blank else ""
         )
+
+    async def _paint_send_type2_bulk(self, frames: list[bytearray]) -> bool:
+        """The bulk upload.  False (nothing shown) when the light doesn't take it.
+
+        A light that never answers DOOT is remembered and painted LED by LED
+        from then on.  Errors after DOOTOK raise, as a failed send.
+        """
+        start = self._expect_ack("DOOTOK", _ack_named(b"DOOTOK"))
+        await self._write(paint.type2_bulk_start_packet(len(frames)))
+        if not await self._wait_ack(start):
+            LOGGER.info("%s: no reply to the bulk picture upload, painting LED by LED", self.name)
+            self._paint_bulk_unsupported = True
+            return False
+        for index, frame in enumerate(frames):
+            ack = self._expect_ack(f"DOOTREOK {index}", self._upload_ack_or_error(b"DOOTREOK"))
+            await self._write_colour_data(frame)
+            if not await self._wait_ack(ack) or self._upload_error:
+                raise RuntimeError(f"no DOOTREOK after picture frame {index + 1}/{len(frames)}")
+        done = self._expect_ack("DOOTCPOK", self._upload_ack_or_error(b"DOOTCPOK"))
+        await self._write(paint.type2_bulk_end_packet())
+        if not await self._wait_ack(done) or self._upload_error:
+            raise RuntimeError("the light did not finish the picture upload (DOOTCPOK)")
+        await self._write(paint.type2_bulk_show_packet())
+        return True
 
     async def _paint_send_type1(self) -> None:
         """DATS, the frames on ...960a, DATCP, then MODE, SPEED and LIGHT (issue #48).

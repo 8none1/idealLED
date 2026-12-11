@@ -71,7 +71,7 @@ class _PaintData:
     @callback
     def save(self, device: IDEALLEDInstance) -> None:
         self.pictures[device.mac] = {
-            "pixels": paint.pixels_to_list(device.paint_pixels),
+            "pixels": paint.pixels_to_list(device.paint_pixels, device.paint_led_motions),
             "motion": device.paint_motion.to_dict(),
         }
         self.store.async_delay_save(lambda: dict(self.pictures), SAVE_DELAY_SECONDS)
@@ -158,9 +158,11 @@ def async_attach_device(hass: HomeAssistant, device: IDEALLEDInstance) -> Callab
     stored = data.pictures.get(device.mac)
     if isinstance(stored, dict):
         try:
+            entries = stored.get("pixels") or []
             device.restore_paint(
-                paint.pixels_from_list(stored.get("pixels") or []),
+                paint.pixels_from_list(entries),
                 paint.Motion.from_dict(stored.get("motion")),
+                paint.motions_from_list(entries),
             )
         except Exception:  # noqa: BLE001 - a bad stored picture must not stop the light loading
             _LOGGER.exception("%s: could not restore the stored paint picture", device.name)
@@ -239,8 +241,12 @@ def _picture(device: IDEALLEDInstance) -> dict[str, Any]:
     return {
         "supported": device.supports_paint,
         "led_count": device.paint_led_count,
-        "pixels": paint.pixels_to_list(pixels),
-        "pattern": pattern.format_pattern(pixels, device.paint_led_count or max(pixels, default=0)),
+        "pixels": paint.pixels_to_list(pixels, device.paint_led_motions),
+        "pattern": pattern.format_pattern(
+            pixels, device.paint_led_count or max(pixels, default=0), device.paint_led_motions
+        ),
+        # TYPE2: each LED has its own motion (the 5th entry of a pixel)
+        "per_led_motion": device.per_led_motion,
         "motion": device.paint_motion.to_dict(),
         "motions": list(device.paint_motion_names),
         "directional_motions": sorted(device.paint_directional_motions),
@@ -336,17 +342,22 @@ async def ws_paint_update(
     replace = msg["replace"]
     try:
         if "pattern" in msg:
-            changes = pattern.parse_pattern(msg["pattern"], led_count)
+            changes, led_motions = pattern.parse_pattern_with_motions(msg["pattern"], led_count)
+            led_motions = paint.pattern_led_motions(changes, led_motions, device.per_led_motion)
             replace = True
         else:
             changes = paint.changes_from_list(msg["pixels"], led_count)
+            led_motions = paint.motions_from_list(msg["pixels"])
+        device.check_led_motions(led_motions)
         motion = device.updated_paint_motion(msg["motion"]) if "motion" in msg else None
     except ValueError as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
     try:
         # paint_leds takes the light's command lock
-        ok = await device.paint_leds(changes, full=msg["full"], replace=replace, motion=motion)
+        ok = await device.paint_leds(
+            changes, full=msg["full"], replace=replace, motion=motion, led_motions=led_motions
+        )
     except Exception as err:  # noqa: BLE001 - reported to the card
         _LOGGER.debug("%s: paint update failed: %s", device.name, err)
         ok = False

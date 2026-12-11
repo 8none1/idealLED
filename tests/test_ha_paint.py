@@ -41,9 +41,11 @@ def _dec(data: bytes) -> bytes:
 class FakeLight:
     """Records writes and answers like the light."""
 
-    def __init__(self, mtu: int = 23, ack_dood: bool = True) -> None:
+    def __init__(self, mtu: int = 23, ack_dood: bool = True, bulk: bool = True) -> None:
         self.mtu = mtu
         self.ack_dood = ack_dood
+        # Answers the TYPE2 bulk upload (DOOT), as ISP-ABE09B does
+        self.bulk = bulk
         # Raise on the write after this many DOODs (a dropped connection)
         self.fail_after_dood: int | None = None
         self.writes: list[tuple[str, bytes]] = []
@@ -61,6 +63,12 @@ class FakeLight:
                     name.append(byte)
                 out.append(name.decode())
         return out
+
+    def bulk_runs(self) -> list[bytes]:
+        """The runs of the last bulk upload (cnt_hi cnt_lo R G B mode speed)."""
+        frames = [d for k, d in self.writes if k == "col"]
+        data = b"".join(f[2:2 + f[0] - 1] for f in frames)
+        return [data[i:i + 7] for i in range(0, len(data), 7)]
 
     def cmd_packets(self, name: bytes) -> list[bytes]:
         return [d for k, d in self.writes if k == "cmd" and d[1:1 + len(name)] == name]
@@ -82,6 +90,10 @@ class FakeLight:
             self._ack(b"SGLSOK")
         elif name.startswith(b"MULT"):
             self._ack(b"MULTOK")
+        elif name.startswith(b"DOOTCP"):
+            self._ack(b"DOOTCPOK")
+        elif name.startswith(b"DOOT") and self.bulk:
+            self._ack(b"DOOTOK")
         elif name.startswith(b"DATS"):
             self._ack(b"DATSOK")
         elif name.startswith(b"DATCP"):
@@ -90,9 +102,11 @@ class FakeLight:
     async def write_colour(self, data) -> None:
         data = bytes(data)
         self.writes.append(("col", data))
-        if self.instance._ack_waiters and any(
-            label.startswith("REOK") for label, _t, _e in self.instance._ack_waiters
-        ):
+        labels = [label for label, _t, _e in self.instance._ack_waiters]
+        if any(label.startswith("DOOTREOK") for label in labels):
+            # 09 'DOOTREOK' index, as the curtain sends it
+            self.instance._notification_handler(None, _enc(b"\x09DOOTREOK" + bytes([data[1]])))
+        elif any(label.startswith("REOK") for label in labels):
             self._ack(b"REOK")
         else:
             self._ack(b"MULTCPOK")
@@ -186,59 +200,55 @@ async def test_type2_paint_via_websocket(hass, hass_ws_client, light_entity):
     try:
         client, msg = await _ws(hass, hass_ws_client, {"type": "ideal_led/paint/subscribe", "entity_id": light_entity})
         assert msg["success"]
-        event = await client.receive_json()
-        picture = event["event"]
+        picture = (await client.receive_json())["event"]
         assert picture["led_count"] == 30 and picture["grid"] is None
         assert picture["motions"] == ["still", "breathe", "flash"]
+        assert picture["per_led_motion"] is True
 
         fake.clear()
-        await client.send_json_auto_id({
-            "type": "ideal_led/paint/update", "entity_id": light_entity,
-            "pixels": [[1, 0, 100, 100], [30, 240, 100, 100]],
-        })
-        # One picture event, then the result
-        while True:
-            msg = await client.receive_json()
-            if msg["type"] == "result":
-                break
-        assert msg["success"], msg
-        names = fake.names()
-        # The light was off: turned on first.  Then blank (DEN), every LED, keep (DSTOP)
-        assert names[0] == "TURN" and names[1] == "DEN" and names[-1] == "DSTOP"
-        dood = fake.cmd_packets(b"DOOD")
-        assert len(dood) == 30
-        assert dood[0][10:13] == bytes([255, 0, 0]) and dood[29][10:13] == bytes([0, 0, 255])
-        assert dood[1][10:13] == bytes(3)
+        reply = await _paint_ws(client, light_entity, pixels=[[1, 0, 100, 100], [30, 240, 100, 100, "flash"]])
+        assert reply["success"], reply
+        # The light was off: turned on first.  The first paint is the whole
+        # picture in one bulk upload: red, 28 off, blue flashing.
+        assert fake.names() == ["TURN", "DOOT", "DOOTCP", "DTARTCY"]
+        assert fake.cmd_packets(b"DOOT")[0][5] == 2  # two frames of two runs
+        assert fake.bulk_runs() == [
+            bytes([0, 1, 255, 0, 0, 2, 100]),
+            bytes([0, 28, 0, 0, 0, 2, 100]),
+            bytes([0, 1, 0, 0, 255, 0, 50]),
+        ]
         state = hass.states.get(light_entity)
         assert state.attributes["effect"] == "Picture"
         assert "Picture" in state.attributes["effect_list"]
+        assert instance.paint_led_motions == {30: "flash"}
 
-        # A second change sends only that LED, without DEN
+        # A second change sends only that LED, per LED, keeping LED 30's motion
         fake.clear()
-        await client.send_json_auto_id({
-            "type": "ideal_led/paint/update", "entity_id": light_entity,
-            "pixels": [[5, 120, 100, 100]],
-        })
-        while (msg := await client.receive_json())["type"] != "result":
-            pass
-        assert msg["success"]
+        assert (await _paint_ws(client, light_entity, pixels=[[5, 120, 100, 100]]))["success"]
         assert fake.names() == ["DOOD", "DSTOP"]
         assert fake.cmd_packets(b"DOOD")[0][6:8] == bytes([0, 4])
+        # Repainting LED 30 in another colour keeps it flashing
+        fake.clear()
+        assert (await _paint_ws(client, light_entity, pixels=[[30, 0, 100, 100]]))["success"]
+        assert fake.cmd_packets(b"DOOD")[0][8:10] == bytes([0, 50])
+        # Only a motion change: that LED again, now breathing
+        fake.clear()
+        assert (await _paint_ws(client, light_entity, pixels=[[30, 0, 100, 100, "breathe"]]))["success"]
+        assert fake.cmd_packets(b"DOOD")[0][8] == 1
+        # A bad motion name is refused
+        reply = await _paint_ws(client, light_entity, pixels=[[2, 0, 100, 100, "move_up"]])
+        assert not reply["success"] and reply["error"]["code"] == "invalid_format"
 
-        # A plain colour, then a paint: blank and repaint everything
+        # A plain colour, then a paint: the whole picture again (bulk, no DEN)
         await hass.services.async_call(
             "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
         )
         assert hass.states.get(light_entity).attributes["effect"] is None
         fake.clear()
-        await client.send_json_auto_id({
-            "type": "ideal_led/paint/update", "entity_id": light_entity, "pixels": [[6, 60, 100, 100]],
-        })
-        while (msg := await client.receive_json())["type"] != "result":
-            pass
-        assert fake.names()[0] == "DEN" and len(fake.cmd_packets(b"DOOD")) == 30
+        assert (await _paint_ws(client, light_entity, pixels=[[6, 60, 100, 100]]))["success"]
+        assert fake.names() == ["DOOT", "DOOTCP", "DTARTCY"]
 
-        # Picking the "Picture" effect shows it again, without DEN
+        # Picking the "Picture" effect shows it again
         await hass.services.async_call(
             "light", "turn_on", {"entity_id": light_entity, "hs_color": [120, 100]}, blocking=True,
         )
@@ -246,30 +256,39 @@ async def test_type2_paint_via_websocket(hass, hass_ws_client, light_entity):
         await hass.services.async_call(
             "light", "turn_on", {"entity_id": light_entity, "effect": "Picture"}, blocking=True,
         )
-        assert fake.names()[0] == "DEN" and len(fake.cmd_packets(b"DOOD")) == 30
+        assert fake.names() == ["DOOT", "DOOTCP", "DTARTCY"]
         assert hass.states.get(light_entity).attributes["effect"] == "Picture"
 
-        # Brightness while the picture shows: every LED again, scaled, no DEN
+        # Brightness while the picture shows: the picture again, scaled
         fake.clear()
         await hass.services.async_call(
             "light", "turn_on", {"entity_id": light_entity, "brightness": 128}, blocking=True,
         )
-        assert "DEN" not in fake.names()
-        dood = fake.cmd_packets(b"DOOD")
-        assert len(dood) == 30 and dood[0][10] == 128 and dood[0][13] == 50
+        assert fake.names() == ["DOOT", "DOOTCP", "DTARTCY"]
+        assert fake.bulk_runs()[0] == bytes([0, 1, 128, 0, 0, 2, 100])
     finally:
         _stop(patches)
 
 
-async def test_type2_without_dood_acks_falls_back(hass, light_entity):
-    fake = FakeLight(ack_dood=False)
+async def test_type2_without_bulk_or_acks_falls_back(hass, light_entity):
+    """A light that answers neither DOOT nor DOOD: DEN and every LED, paced."""
+    fake = FakeLight(ack_dood=False, bulk=False)
     entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
     try:
         await hass.services.async_call(
             DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#FF0000*3"},
             blocking=True,
         )
+        names = [n for n in fake.names() if n != "TURN"]
+        assert names[0] == "DOOT" and names[1] == "DEN" and names[-1] == "DSTOP"
         assert len(fake.cmd_packets(b"DOOD")) == 30
+        # Not tried again
+        fake.clear()
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#00FF00*30"},
+            blocking=True,
+        )
+        assert "DOOT" not in fake.names()
     finally:
         _stop(patches)
 
@@ -280,17 +299,30 @@ async def test_services_and_motion(hass, light_entity):
     try:
         await hass.services.async_call(
             DOMAIN, "paint_leds",
-            {"entity_id": light_entity, "leds": "1-3", "rgb_color": [0, 255, 0]}, blocking=True,
+            {"entity_id": light_entity, "leds": "1-3", "rgb_color": [0, 255, 0], "motion": "breathe"},
+            blocking=True,
         )
         assert instance.paint_pixels.keys() == {1, 2, 3}
+        assert instance.paint_led_motions == {1: "breathe", 2: "breathe", 3: "breathe"}
         fake.clear()
         await hass.services.async_call(
             DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "flash", "speed": 30},
             blocking=True,
         )
-        # A new motion goes to every LED (mode and speed are per LED)
-        dood = fake.cmd_packets(b"DOOD")
-        assert len(dood) == 30 and dood[0][8:10] == bytes([0, 30])
+        # Every lit LED flashes at speed 30, the rest stay off
+        assert instance.paint_led_motions == {1: "flash", 2: "flash", 3: "flash"}
+        assert fake.bulk_runs() == [bytes([0, 3, 0, 255, 0, 0, 30]), bytes([0, 27, 0, 0, 0, 2, 100])]
+        # A pattern with motions
+        await hass.services.async_call(
+            DOMAIN, "set_paint_pattern",
+            {"entity_id": light_entity, "pattern": "#FF0000:breathe*2, #0000FF"}, blocking=True,
+        )
+        assert instance.paint_led_motions == {1: "breathe", 2: "breathe"}
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                DOMAIN, "set_paint_pattern",
+                {"entity_id": light_entity, "pattern": "#FF0000:wobble"}, blocking=True,
+            )
         with pytest.raises(ServiceValidationError):
             await hass.services.async_call(
                 DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "move_up"},
@@ -392,7 +424,7 @@ async def _paint_ws(client, entity_id, **msg):
 
 
 async def test_picture_effect_and_failure(hass, hass_ws_client, light_entity):
-    fake = FakeLight()
+    fake = FakeLight(bulk=False)  # per LED, to drop the link part way
     entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
     try:
         client = await hass_ws_client(hass)
@@ -445,18 +477,16 @@ async def test_speed_slider_while_picture_shows(hass, light_entity):
     entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
     try:
         await hass.services.async_call(
-            DOMAIN, "set_paint_motion", {"entity_id": light_entity, "motion": "breathe"}, blocking=True,
+            DOMAIN, "set_paint_pattern", {"entity_id": light_entity, "pattern": "#FF0000:breathe*30"},
+            blocking=True,
         )
         fake.clear()
-        number = next(
-            s.entity_id for s in hass.states.async_all("number")
-        )
+        number = next(s.entity_id for s in hass.states.async_all("number"))
         await hass.services.async_call(
             "number", "set_value", {"entity_id": number, "value": 20}, blocking=True,
         )
         assert instance.paint_motion.speed == 20
-        dood = fake.cmd_packets(b"DOOD")
-        assert len(dood) == 30 and dood[0][8:10] == bytes([1, 20])
+        assert fake.bulk_runs() == [bytes([0, 30, 255, 0, 0, 1, 20])]
     finally:
         _stop(patches)
 

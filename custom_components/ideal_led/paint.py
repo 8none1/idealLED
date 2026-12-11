@@ -276,9 +276,47 @@ def apply_changes(
     return new, effective
 
 
-def pixels_to_list(pixels: Mapping[int, Colour]) -> list[list[int]]:
-    """[[led, hue, saturation, value], ...] sorted by LED, for storage and the card."""
-    return [[led, *pixels[led]] for led in sorted(pixels)]
+def pixels_to_list(
+    pixels: Mapping[int, Colour], motions: Mapping[int, str] | None = None
+) -> list[list]:
+    """[[led, hue, saturation, value], ...] sorted by LED, for storage and the card.
+
+    An LED with its own motion other than still gets it as a fifth entry.
+    """
+    out: list[list] = []
+    for led in sorted(pixels):
+        entry: list = [led, *pixels[led]]
+        motion = (motions or {}).get(led, "still")
+        if motion != "still":
+            entry.append(motion)
+        out.append(entry)
+    return out
+
+
+def pattern_led_motions(
+    changes: Mapping[int, "Colour | None"], motions: Mapping[int, str], per_led: bool
+) -> dict[int, str]:
+    """A pattern replaces the whole picture: lit LEDs it gives no motion are still.
+
+    Empty for lights with one motion for the picture (their pattern may name
+    no motions; check_led_motions refuses any).
+    """
+    if not per_led:
+        return dict(motions)
+    return {led: motions.get(led, "still") for led, colour in changes.items() if colour is not None}
+
+
+def motions_from_list(entries: Iterable[Iterable[Any]]) -> dict[int, str]:
+    """The fifth entries of a pixel list: LED -> motion name (unchecked)."""
+    motions: dict[int, str] = {}
+    for entry in entries:
+        try:
+            items = list(entry)
+            if len(items) >= 5 and isinstance(items[4], str):
+                motions[int(items[0])] = items[4]
+        except (TypeError, ValueError):
+            continue
+    return motions
 
 
 def pixels_from_list(entries: Iterable[Iterable[Any]], led_count: int | None = None) -> dict[int, Colour]:
@@ -286,7 +324,7 @@ def pixels_from_list(entries: Iterable[Iterable[Any]], led_count: int | None = N
     pixels: dict[int, Colour] = {}
     for entry in entries:
         try:
-            led, hue, sat, val = (int(x) for x in entry)
+            led, hue, sat, val = (int(x) for x in list(entry)[:4])
         except (TypeError, ValueError):
             continue
         colour = normalise_colour((hue, sat, val))
@@ -303,7 +341,10 @@ def changes_from_list(entries: Iterable[Iterable[Any]], led_count: int) -> dict[
     changes: dict[int, Colour | None] = {}
     for entry in entries:
         try:
-            led, hue, sat, val = (int(x) for x in entry)
+            items = list(entry)
+            if len(items) == 5 and isinstance(items[4], str):
+                items = items[:4]
+            led, hue, sat, val = (int(x) for x in items)
         except (TypeError, ValueError) as err:
             raise ValueError(f"not an [led, hue, saturation, value] entry: {entry!r}") from err
         if not 1 <= led <= led_count:
@@ -336,14 +377,25 @@ def type2_exit_packet(keep: bool = True) -> bytearray:
     return _named(b"DSTOP", 1 if keep else 0, length=5)
 
 
+def _type2_mode_speed(motion_name: str, speed: int) -> tuple[int, int]:
+    """DOOD / bulk mode and speed bytes: a still LED goes at speed 100, as the app sends it."""
+    mode = TYPE2_MOTIONS.get(motion_name, TYPE2_MOTIONS["still"])
+    if mode == TYPE2_MOTIONS["still"]:
+        return mode, 100
+    return mode, max(1, min(100, speed))
+
+
 def type2_pixel_packet(
-    led: int, colour: Colour | None, motion: Motion, scale: float = 1.0, gamma: float = 1.0
+    led: int, colour: Colour | None, motion: Motion, scale: float = 1.0, gamma: float = 1.0,
+    led_motion: str | None = None,
 ) -> bytearray:
     """0D 'DOOD' 01 pos_hi pos_lo mode speed R G B light 00 00 for one LED (1-based).
 
     As the app sends it: the colour scaled by the brightness, and the
     brightness (1-100) repeated in byte 13.  Off is black.  A still LED is
-    sent at speed 100, as the app sends steady LEDs.
+    sent at speed 100, as the app sends steady LEDs.  led_motion is this LED's
+    own motion, still when None (TYPE2 lights animate each LED on its own);
+    the speed is motion.speed for every LED.
     """
     position = led - 1
     red, green, blue = colour_to_rgb(colour, scale, gamma)
@@ -351,8 +403,8 @@ def type2_pixel_packet(
         light = 100
     else:
         light = max(1, min(100, int(colour[2] * scale + 0.5)))
-    mode = TYPE2_MOTIONS.get(motion.name, TYPE2_MOTIONS["still"])
-    speed = 100 if motion.name == "still" else max(1, min(100, motion.speed))
+    name = (led_motion or "still") if colour is not None else "still"
+    mode, speed = _type2_mode_speed(name, motion.speed)
     return _named(
         b"DOOD", 1, (position >> 8) & 0xFF, position & 0xFF, mode, speed,
         red, green, blue, light,
@@ -375,6 +427,67 @@ def type2_leds_to_send(
     if full:
         return list(range(1, led_count + 1))
     return sorted(led for led in changes if 1 <= led <= led_count)
+
+
+# TYPE2 bulk upload (the app's "collections", smartlights DiyAgreement):
+# DOOT n, frames of whole 7 byte runs on ...960a, DOOTCP, DTARTCY 01.
+# Checked on ISP-ABE09B through an MTU of 23 with 2 runs per frame; a run
+# split across two frames is lost.
+TYPE2_RUN_BYTES = 7
+TYPE2_BULK_RUNS_LARGE = 14  # 98 data bytes, as the app sends when the MTU is 100 or more
+TYPE2_BULK_RUNS_SMALL = 2   # 14 data bytes: fits a 20 byte write
+
+
+def type2_bulk_runs(
+    pixels: Mapping[int, Colour],
+    led_motions: Mapping[int, str],
+    led_count: int,
+    motion: Motion,
+    scale: float = 1.0,
+    gamma: float = 1.0,
+) -> list[bytes]:
+    """The whole picture as runs: cnt_hi cnt_lo R G B mode speed, LED 1 first.
+
+    Off LEDs are black.  Neighbouring LEDs with the same bytes share a run.
+    """
+    runs: list[list] = []  # [count, (r, g, b, mode, speed)]
+    for led in range(1, led_count + 1):
+        colour = pixels.get(led)
+        rgb = colour_to_rgb(colour, scale, gamma)
+        name = led_motions.get(led, "still") if colour is not None else "still"
+        key = (*rgb, *_type2_mode_speed(name, motion.speed))
+        if runs and runs[-1][1] == key and runs[-1][0] < 0xFFFF:
+            runs[-1][0] += 1
+        else:
+            runs.append([1, key])
+    return [bytes([(count >> 8) & 0xFF, count & 0xFF, *key]) for count, key in runs]
+
+
+def type2_bulk_frames(runs: list[bytes], mtu: int | None) -> list[bytearray]:
+    """Frames for ...960a: [data bytes + 1][index][whole runs], zero padded."""
+    per_frame = TYPE2_BULK_RUNS_LARGE if (mtu or 23) >= 100 else TYPE2_BULK_RUNS_SMALL
+    size = per_frame * TYPE2_RUN_BYTES
+    frames = []
+    for index, start in enumerate(range(0, len(runs), per_frame)):
+        data = b"".join(runs[start:start + per_frame])
+        frame = bytearray([len(data) + 1, index & 0xFF]) + data
+        frames.append(frame + bytearray(size + 2 - len(frame)))
+    return frames
+
+
+def type2_bulk_start_packet(frames: int) -> bytearray:
+    """04 'DOOT' n: n frames follow.  Acked DOOTOK.  (Length byte 4, as the app sends it.)"""
+    return _named(b"DOOT", frames & 0xFF, length=4)
+
+
+def type2_bulk_end_packet() -> bytearray:
+    """06 'DOOTCP'.  Acked DOOTCPOK."""
+    return _named(b"DOOTCP")
+
+
+def type2_bulk_show_packet() -> bytearray:
+    """08 'DTARTCY' 01: show the uploaded picture."""
+    return _named(b"DTARTCY", 1)
 
 
 # ---------------------------------------------------------------------------
