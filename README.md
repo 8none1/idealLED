@@ -2,7 +2,7 @@
 
 ![image](https://github.com/8none1/idealLED/assets/6552931/c5fcd8fc-440a-48dd-abe4-d6fdd2e4a422)
 
-> **New for Christmas: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the beta [v0.0.15b3](https://github.com/8none1/idealLED/releases/tag/v0.0.15b3), together with everything this page says is new in 0.0.14 or 0.0.15.  The stable release is still [v0.0.13.2](https://github.com/8none1/idealLED/releases/tag/v0.0.13.2).  To try the beta: in HACS, open iDeal LED, choose **Redownload**, turn on **Show beta versions**, pick `v0.0.15b3` and restart Home Assistant.  See [Pixel painting](#pixel-painting-beta-0015) below.
+> **New for Christmas: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the beta [v0.0.15b4](https://github.com/8none1/idealLED/releases/tag/v0.0.15b4), together with everything this page says is new in 0.0.14 or 0.0.15.  The stable release is still [v0.0.13.2](https://github.com/8none1/idealLED/releases/tag/v0.0.13.2).  To try the beta: in HACS, open iDeal LED, choose **Redownload**, turn on **Show beta versions**, pick `v0.0.15b4` and restart Home Assistant.  See [Pixel painting](#pixel-painting-beta-0015) below.
 
 ## Supported Models
 
@@ -203,7 +203,7 @@ Add this repo to HACS as a custom repo. Click through:
 - Restart Home Assistant
 - iDeal LED devices should start to appear in your Integrations page
 
-To install a beta, such as v0.0.15b3 with pixel painting, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
+To install a beta, such as v0.0.15b4 with pixel painting, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
 
 ### Options
 
