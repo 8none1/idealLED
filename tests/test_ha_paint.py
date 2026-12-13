@@ -120,9 +120,17 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
-async def _setup(hass: HomeAssistant, advert: dict, fake: FakeLight, options: dict | None = None):
-    """Set up one light with a fake Bluetooth connection."""
-    service_info = SimpleNamespace(manufacturer_data=advert, name="ISP-ABE09B")
+async def _setup(hass: HomeAssistant, advert: dict | None, fake: FakeLight, options: dict | None = None):
+    """Set up one light with a fake Bluetooth connection.
+
+    advert None stands for an empty advert cache: Home Assistant has not seen
+    the light advertise yet, so setup has only the firmware string to go on.
+    """
+    service_info = (
+        SimpleNamespace(manufacturer_data=advert, name="ISP-ABE09B")
+        if advert is not None
+        else None
+    )
     ble_device = SimpleNamespace(name="ISP-ABE09B", address=MAC)
 
     async def _connected(self) -> None:
@@ -681,5 +689,30 @@ async def test_type2_colour_keeps_a_style(hass, light_entity):
             "light", "turn_on", {"entity_id": light_entity, "hs_color": [0, 100]}, blocking=True,
         )
         assert hass.states.get(light_entity).attributes["effect"] == "off"
+    finally:
+        _stop(patches)
+
+
+async def test_a_late_advert_picks_the_command_set_before_the_first_command(hass: HomeAssistant):
+    """Issue #69: a command's bytes follow the advert, not a stale command set.
+
+    With nothing in the advert cache at setup, the firmware string
+    TR2309R012-01 picks TYPE2.  The tree's advert (0x0d) turns up before the
+    first command, so turn on has to go out as the TYPE1 LEDON, not as TURN.
+    """
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, None, fake)
+    try:
+        assert instance.advert_device_type is None
+        assert instance._command_type == "TYPE2"
+        with patch.object(
+            idealled.bluetooth,
+            "async_last_service_info",
+            return_value=SimpleNamespace(manufacturer_data=TYPE1_ADVERT, name="ISP-ABE09B"),
+        ):
+            await instance.turn_on()
+        assert instance.advert_device_type == "Advert type 0x0d"
+        assert instance._command_type == "TYPE1"
+        assert fake.names() == ["LEDON"]
     finally:
         _stop(patches)
