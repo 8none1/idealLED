@@ -165,6 +165,18 @@ grep version custom_components/ideal_led/manifest.json
 
 Then restart Home Assistant (reloading the integration isn't enough).  Your existing devices carry over.  To go back, use Redownload in HACS and pick the release you want, or copy `ideal_led-backup` back into `custom_components/ideal_led` and restart.
 
+## Running the tests
+
+The tests need Home Assistant and the components this integration depends on, so install them into a virtual environment first:
+
+```sh
+python3 -m venv venv
+./venv/bin/pip install -r requirements-test.txt
+./venv/bin/python -m pytest
+```
+
+`requirements-test.txt` says what each package is for.  `pytest-homeassistant-custom-component` brings pytest and a pinned Home Assistant with it, so it decides which HA version the tests run against.  `tests/test_paint.py` also runs on its own against the pure modules (`paint.py`, `pattern.py`) when Home Assistant is not installed.
+
 ## Not supported
 
 - Discovery of current light state

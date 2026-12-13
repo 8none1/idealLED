@@ -1,0 +1,31 @@
+# What the test suite needs (pytest.ini, tests/).
+#
+#   python3 -m venv venv
+#   ./venv/bin/pip install -r requirements-test.txt
+#   ./venv/bin/python -m pytest
+#
+# pytest-homeassistant-custom-component brings pytest and a pinned Home
+# Assistant with it, so it decides the HA version the tests run against
+# (0.13.375 pulled HA 2026.10.4).  tests/test_paint.py also runs without any
+# of this, against the pure modules alone (see tests/conftest.py).
+pytest-homeassistant-custom-component
+
+# Home Assistant installs each integration's own requirements at runtime, not
+# with the package, so importing the components this one depends on needs them
+# here.  Without home-assistant-frontend every test_ha_* test fails at
+# async_setup with a bare "assert False", which looks like a fault in the
+# integration but is only the missing module.
+home-assistant-frontend          # manifest dependency: frontend
+aiousbwatcher                    # homeassistant.components.usb, imported by bluetooth
+serialx                          # homeassistant.components.usb
+pyudev                           # homeassistant.components.usb
+usb-devices                      # homeassistant.components.usb
+habluetooth                      # homeassistant.components.bluetooth
+bluetooth-adapters               # homeassistant.components.bluetooth
+bluetooth-auto-recovery          # homeassistant.components.bluetooth
+bluetooth-data-tools             # homeassistant.components.bluetooth
+
+# This integration's own manifest requirements
+bleak>=0.17.0
+bleak-retry-connector>=1.17.1
+bluetooth-sensor-state-data>=1.5.0
