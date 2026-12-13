@@ -60,6 +60,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # The stored paint picture (the light cannot report it)
     entry.async_on_unload(paint_api.async_attach_device(hass, instance))
 
+    # The advert carries the device type, which picks the command set: follow
+    # it from here, so a light that hasn't advertised since start-up is not
+    # left on what its firmware string alone picked (issue #69)
+    try:
+        entry.async_on_unload(instance.async_track_adverts())
+    except Exception:  # noqa: BLE001 - the lights must work without this
+        LOGGER.exception("Could not follow the adverts of %s", instance.name)
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 

@@ -7,7 +7,7 @@ Skipped when Home Assistant is not installed.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -714,5 +714,59 @@ async def test_a_late_advert_picks_the_command_set_before_the_first_command(hass
         assert instance.advert_device_type == "Advert type 0x0d"
         assert instance._command_type == "TYPE1"
         assert fake.names() == ["LEDON"]
+    finally:
+        _stop(patches)
+
+
+
+async def test_adverts_are_followed_from_setup(hass: HomeAssistant):
+    """Issue #69: the device type is learnt from the advert, not on connecting.
+
+    Setup registers for this light's adverts, so one arriving picks the
+    command set without anything connecting, an advert that says nothing about
+    the device type leaves it alone, and unloading drops the subscription.
+    """
+    fake = FakeLight()
+    seen: dict = {}
+    unsub = Mock()
+
+    def _register(hass_, callback_, match_dict, mode):
+        seen["callback"] = callback_
+        seen["match"] = match_dict
+        seen["mode"] = mode
+        return unsub
+
+    with patch.object(idealled.bluetooth, "async_register_callback", _register):
+        entry, instance, patches = await _setup(hass, None, fake)
+    try:
+        assert seen["match"] == {"address": MAC.upper(), "connectable": False}
+        assert seen["mode"] is idealled.bluetooth.BluetoothScanningMode.PASSIVE
+        assert instance._command_type == "TYPE2"  # firmware TR2309R012-01
+
+        # The tree advertises: TYPE1, and the 20 x 20 grid for the paint card
+        with patch.object(
+            idealled.bluetooth,
+            "async_last_service_info",
+            return_value=SimpleNamespace(manufacturer_data=TYPE1_ADVERT, name="ISP-ABE09B"),
+        ):
+            seen["callback"](None, None)
+        assert instance._command_type == "TYPE1"
+        assert instance.paint_grid["columns"] == 20
+        assert fake.writes == []  # nothing connected
+
+        # An advert with no device type in it keeps what the light has said
+        with patch.object(
+            idealled.bluetooth,
+            "async_last_service_info",
+            return_value=SimpleNamespace(manufacturer_data={0x004C: b"\x02\x15"}, name="ISP-ABE09B"),
+        ):
+            seen["callback"](None, None)
+        assert instance._command_type == "TYPE1"
+        assert instance.advert_device_type == "Advert type 0x0d"
+
+        assert not unsub.called
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert unsub.called
     finally:
         _stop(patches)

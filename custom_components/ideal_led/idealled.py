@@ -2,6 +2,7 @@ import asyncio
 
 # from datetime import datetime
 from homeassistant.components import bluetooth
+from homeassistant.core import callback as hass_callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.components.light import EFFECT_OFF, ColorMode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -652,7 +653,14 @@ class IDEALLEDInstance(PaintMixin):
         if service_info is None or not service_info.manufacturer_data:
             return False
         previous = self.advert_device_type
-        self._advert = parse_advert(service_info.manufacturer_data)
+        advert = parse_advert(service_info.manufacturer_data)
+        if advert["device_type"] is None and advert["format"] is None and previous is not None:
+            # This advert says nothing about the device type (a scan response,
+            # or another company's data).  Lights advertise every few seconds
+            # and async_track_adverts reads every one of them, so keep what the
+            # light has already told us rather than letting the type flap.
+            return False
+        self._advert = advert
         return self.advert_device_type is not None and self.advert_device_type != previous
 
     def refresh_advert(self) -> None:
@@ -684,6 +692,30 @@ class IDEALLEDInstance(PaintMixin):
         device = self._registry_device(registry)
         if device is not None and device.hw_version != current:
             registry.async_update_device(device.id, hw_version=current)
+
+    def async_track_adverts(self) -> Callable[[], None]:
+        """Follow this light's adverts, and return the unsubscribe callback.
+
+        The advert carries the device type, which picks the command set (and
+        for a TYPE1 light the paint grid), so learn it as soon as the light
+        advertises rather than waiting for something to ask.  Before this, a
+        light that had not advertised since Home Assistant started was set up
+        from its firmware string alone, and the paint card drew the wrong
+        layout until the light connected (issue #69).
+
+        Registering replays the adverts Home Assistant has already seen, so a
+        light in the cache is picked up at once.
+        """
+        @hass_callback
+        def _advert_seen(service_info, change) -> None:
+            self.refresh_advert()
+
+        return bluetooth.async_register_callback(
+            self._hass,
+            _advert_seen,
+            {"address": self._mac.upper(), "connectable": False},
+            bluetooth.BluetoothScanningMode.PASSIVE,
+        )
 
     def refresh_command_type(self) -> None:
         """Pick up the advert device type before a command's bytes are built.
