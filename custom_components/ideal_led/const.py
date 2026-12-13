@@ -95,8 +95,14 @@ NAME_PREFIXES = ("ISP-", "IDL-", "ULK-")
 #   - issue #51: R002-11 (firmware TR2312R002-11, the ULK- curtain) is TYPE1
 #   - issue #62: R002-4 (firmware TR2212R002-4, ISP- pixel strips) is TYPE2.
 #     The app's capture shows the strip acking MULT and SGLS (MULTOK, SGLSOK).
+#   - issue #67: R012-09 (firmware TR2107R012-09, an IDL- Christmas tree) is
+#     TYPE1, confirmed on the device with on, off and colour.  The suffix is
+#     what tells the two apart: R012-01 is a TYPE2 light, so this goes here
+#     rather than in FIRMWARE_OVERRIDE (no batch reports both).  The tree
+#     advertises device type 0x0d, which ADVERT_TYPE_LOOKUP already reads as
+#     TYPE1, so the lookup below only matters when no advert has been seen.
 COMMAND_LOOKUP = {
-    "TYPE1" : ['R002-11', 'R002-15', 'R003-01', 'R004-01', 'R005-03'],
+    "TYPE1" : ['R002-11', 'R002-15', 'R003-01', 'R004-01', 'R005-03', 'R012-09'],
     "TYPE2" : ['R011-04', 'R012-01', 'R002-4']
 }
 
