@@ -228,6 +228,9 @@ class PaintMixin:
         Calls that queue up behind a slow send (a long drag on the card) are
         merged: only the last one waiting sends, with everything changed since.
         """
+        # The grid and the LED count come from the command set, so make sure
+        # the advert has been read before the picture is laid out (issue #69)
+        self.refresh_command_type()
         self._paint_update_state(
             changes, full=full, replace=replace, motion=motion, led_motions=led_motions,
             all_motion=all_motion,

@@ -685,6 +685,21 @@ class IDEALLEDInstance(PaintMixin):
         if device is not None and device.hw_version != current:
             registry.async_update_device(device.id, hw_version=current)
 
+    def refresh_command_type(self) -> None:
+        """Pick up the advert device type before a command's bytes are built.
+
+        The command set decides what bytes a command is made of, and those
+        bytes are chosen before the light is connected, while the advert is
+        re-read on connecting (see _ensure_connected).  So when Home Assistant
+        starts with an empty advert cache, the first command would go out with
+        the set the firmware string picked, even where the advert disagrees
+        (issue #69; in issue #67 a tree took a TYPE2 turn on and blinked three
+        times).  Reading the advert is a cache lookup, so do it here, before
+        the bytes are built.
+        """
+        if self.advert_device_type is None:
+            self.refresh_advert()
+
     def _registry_device(self, registry):
         """This light's device registry entry, or None.
 
@@ -802,6 +817,7 @@ class IDEALLEDInstance(PaintMixin):
         return max(5, min(100, round(brightness * 100 / 255)))
 
     async def set_brightness(self, brightness: int):
+        self.refresh_command_type()
         LOGGER.debug("Brightness only requested: %s (was %s)", brightness, self._brightness)
         # Always send, even when the brightness matches HA's cached value, so a
         # brightness-only turn_on repaints a light changed outside HA (#57).
@@ -822,6 +838,7 @@ class IDEALLEDInstance(PaintMixin):
     async def set_rgb_color(
         self, hs_col: Tuple[int, int], brightness: int | None = None
     ):
+        self.refresh_command_type()
         if None in hs_col and self._hs_color is not None:
             hs_col = self._hs_color
         else:
@@ -906,6 +923,7 @@ class IDEALLEDInstance(PaintMixin):
 
     @retry_bluetooth_connection_error
     async def set_effect(self, effect: str, brightness: int | None = NotImplemented):
+        self.refresh_command_type()
         if brightness is NotImplemented or brightness is None:
             brightness = self._brightness if self._brightness is not None else 255
         self._brightness = brightness
@@ -1091,6 +1109,7 @@ class IDEALLEDInstance(PaintMixin):
 
     async def set_second_colour(self, hs_col=None, on: bool = True):
         """The "Second colour" light: colour 2 of the TYPE2 styles."""
+        self.refresh_command_type()
         if hs_col is not None:
             self._second_hs_color = hs_col
         self._second_on = on
@@ -1101,6 +1120,7 @@ class IDEALLEDInstance(PaintMixin):
 
     @retry_bluetooth_connection_error
     async def turn_on(self):
+        self.refresh_command_type()
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 4E 00 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_on_bytes"]
@@ -1109,6 +1129,7 @@ class IDEALLEDInstance(PaintMixin):
 
     @retry_bluetooth_connection_error
     async def turn_off(self):
+        self.refresh_command_type()
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 46 46 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_off_bytes"]
@@ -1268,6 +1289,7 @@ class IDEALLEDInstance(PaintMixin):
 
     async def set_effect_speed(self, speed: int):
         """Set the effect speed (1-100)."""
+        self.refresh_command_type()
         speed = max(1, min(100, speed))
         self._effect_speed = speed
         LOGGER.debug(f"Effect speed set to {speed}")
