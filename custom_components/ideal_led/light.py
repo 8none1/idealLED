@@ -1,9 +1,9 @@
 import logging
-import voluptuous as vol
 from typing import Any, Optional, Tuple
 
 from .idealled import IDEALLEDInstance
 from .const import DOMAIN
+from .vol_compat import vol
 
 from homeassistant.const import CONF_MAC
 import homeassistant.helpers.config_validation as cv
@@ -31,8 +31,9 @@ except ImportError:  # Home Assistant before 2026.11
         ATTR_RGB_COLOR,
     )
 else:
-    # .value, not the enum member: voluptuous refuses an enum as a schema key
-    # ("unsupported schema data type"), and these name the service fields below.
+    # .value, not the enum member: these name the service fields below, and
+    # voluptuous refuses an enum as a schema key ("unsupported schema data
+    # type").  probatio takes one, but the names have to work with either.
     ATTR_BRIGHTNESS = LightServiceArgument.BRIGHTNESS.value
     ATTR_EFFECT = LightServiceArgument.EFFECT.value
     ATTR_HS_COLOR = LightServiceArgument.HS_COLOR.value
