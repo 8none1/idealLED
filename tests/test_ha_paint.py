@@ -770,3 +770,24 @@ async def test_adverts_are_followed_from_setup(hass: HomeAssistant):
         assert unsub.called
     finally:
         _stop(patches)
+
+
+def test_service_field_names_are_plain_strings() -> None:
+    """The light service fields keep their names on either side of 2026.11.
+
+    light.py takes the names from LightServiceArgument where Home Assistant has
+    it, and from the deprecated ATTR_* constants where it does not.  Either way
+    they must be plain strings: voluptuous refuses an enum as a schema key, and
+    the paint services name their fields with them.
+    """
+    from custom_components.ideal_led import light
+
+    for name, value in (
+        ("ATTR_BRIGHTNESS", "brightness"),
+        ("ATTR_EFFECT", "effect"),
+        ("ATTR_HS_COLOR", "hs_color"),
+        ("ATTR_RGB_COLOR", "rgb_color"),
+    ):
+        actual = getattr(light, name)
+        assert actual == value
+        assert type(actual) is str, f"{name} is {type(actual).__name__}, not a plain str"

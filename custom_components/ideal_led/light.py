@@ -10,15 +10,33 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.components.light import (
     PLATFORM_SCHEMA,
-    ATTR_BRIGHTNESS,
-    ATTR_HS_COLOR,
-    ATTR_EFFECT,
     EFFECT_OFF,
-    ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
 )
+
+# Home Assistant 2026.11 put the light service arguments in a StrEnum, and the
+# old ATTR_* constants are deprecated from 2027.1 with removal in 2028.2.
+# Importing a deprecated constant logs a warning naming this integration, so
+# prefer the enum and keep the old names for Home Assistant before 2026.11.
+# The values are the same strings either way ("brightness", "rgb_color", ...).
+try:
+    from homeassistant.components.light import LightServiceArgument
+except ImportError:  # Home Assistant before 2026.11
+    from homeassistant.components.light import (
+        ATTR_BRIGHTNESS,
+        ATTR_EFFECT,
+        ATTR_HS_COLOR,
+        ATTR_RGB_COLOR,
+    )
+else:
+    # .value, not the enum member: voluptuous refuses an enum as a schema key
+    # ("unsupported schema data type"), and these name the service fields below.
+    ATTR_BRIGHTNESS = LightServiceArgument.BRIGHTNESS.value
+    ATTR_EFFECT = LightServiceArgument.EFFECT.value
+    ATTR_HS_COLOR = LightServiceArgument.HS_COLOR.value
+    ATTR_RGB_COLOR = LightServiceArgument.RGB_COLOR.value
 from homeassistant.util.color import match_max_scale
 from homeassistant.helpers import device_registry
 from homeassistant.helpers import entity_platform
