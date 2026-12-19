@@ -770,3 +770,65 @@ async def test_adverts_are_followed_from_setup(hass: HomeAssistant):
         assert unsub.called
     finally:
         _stop(patches)
+
+
+def test_service_field_names_are_plain_strings() -> None:
+    """The light service fields keep their names on either side of 2026.11.
+
+    light.py takes the names from LightServiceArgument where Home Assistant has
+    it, and from the deprecated ATTR_* constants where it does not.  Either way
+    they must be plain strings: the paint services name their fields with them,
+    and voluptuous refuses an enum as a schema key.
+    """
+    from custom_components.ideal_led import light
+
+    for name, value in (
+        ("ATTR_BRIGHTNESS", "brightness"),
+        ("ATTR_EFFECT", "effect"),
+        ("ATTR_HS_COLOR", "hs_color"),
+        ("ATTR_RGB_COLOR", "rgb_color"),
+    ):
+        actual = getattr(light, name)
+        assert actual == value
+        assert type(actual) is str, f"{name} is {type(actual).__name__}, not a plain str"
+
+
+def test_vol_compat_follows_config_validation() -> None:
+    """The schemas here are built with the library Home Assistant validates with.
+
+    Home Assistant moved from voluptuous to probatio, and no longer installs
+    voluptuous, so the one to use is whichever config_validation imported.
+    """
+    import homeassistant.helpers.config_validation as cv
+
+    from custom_components.ideal_led import vol_compat
+
+    # cv.byte is built by the library Home Assistant uses, whichever that is.
+    assert vol_compat.vol.__name__ == type(cv.byte).__module__.split(".")[0]
+
+
+def test_vol_compat_picks_probatio_over_voluptuous(monkeypatch) -> None:
+    """Both installed, as on Home Assistant 2026.10, means probatio."""
+    from types import ModuleType
+
+    from custom_components.ideal_led import vol_compat
+
+    probatio = ModuleType("probatio")
+    probatio.Schema = object
+    voluptuous = ModuleType("voluptuous")
+    voluptuous.Schema = object
+
+    fake_cv = ModuleType("config_validation")
+    fake_cv.vol = voluptuous
+    fake_cv.probatio = probatio
+    monkeypatch.setattr(vol_compat, "cv", fake_cv)
+    assert vol_compat._library() is probatio
+
+    # Home Assistant before the move exposes the module as cv.vol alone.
+    del fake_cv.probatio
+    assert vol_compat._library() is voluptuous
+
+    # A name we do not know falls back to what is installed.
+    fake_cv_empty = ModuleType("config_validation")
+    monkeypatch.setattr(vol_compat, "cv", fake_cv_empty)
+    assert vol_compat._library().__name__ in ("probatio", "voluptuous")

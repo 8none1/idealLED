@@ -5,7 +5,7 @@ from typing import Any
 from bluetooth_data_tools import human_readable_name
 from homeassistant import config_entries
 from homeassistant.const import CONF_MAC
-import voluptuous as vol
+from .vol_compat import vol
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.core import callback
