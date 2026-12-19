@@ -1218,6 +1218,6 @@ if (!customElements.get(CARD_TYPE)) {
     type: CARD_TYPE,
     name: "iDeal LED paint",
     description: "Paint the LEDs of a light one by one.",
-    documentationURL: "https://github.com/8none1/idealLED#pixel-painting-beta-0015",
+    documentationURL: "https://github.com/8none1/idealLED#pixel-painting",
   });
 }

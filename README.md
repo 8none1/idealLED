@@ -2,7 +2,7 @@
 
 ![image](https://github.com/8none1/idealLED/assets/6552931/c5fcd8fc-440a-48dd-abe4-d6fdd2e4a422)
 
-> **New for Christmas: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the beta [v0.0.15b4](https://github.com/8none1/idealLED/releases/tag/v0.0.15b4), together with everything this page says is new in 0.0.14 or 0.0.15.  The stable release is still [v0.0.13.2](https://github.com/8none1/idealLED/releases/tag/v0.0.13.2).  To try the beta: in HACS, open iDeal LED, choose **Redownload**, turn on **Show beta versions**, pick `v0.0.15b4` and restart Home Assistant.  See [Pixel painting](#pixel-painting-beta-0015) below.
+> **New in 0.1.0: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the latest release, [v0.1.0](https://github.com/8none1/idealLED/releases/tag/v0.1.0), together with everything this page says is new in 0.1.0.  See [Pixel painting](#pixel-painting) below.
 
 ## Supported Models
 
@@ -16,7 +16,7 @@ These lights speak one of two command sets.  TYPE1 (`LEDON`, `COLO`, `LIGHT`, `S
 
 There are two official apps, and they send the same commands.  The original **iDeal LED** app (`com.tech.idealled`, no longer on Google Play) was renamed to **ideal LED+** (`com.winkison.ledlight`).  The code was decompiled from both (iDeal LED 2.6.6 and 3.0.4, ideal LED+ 3.1.7), and every colour, brightness, effect, speed and on/off command is the same in all three, so lights set up with either app work the same way here.  The only difference found: iDeal LED 2.6.6 (2023) treated an unknown advert type as TYPE1, where the later versions use TYPE2.  The integration doesn't rely on that default (see below).
 
-From 0.0.14 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
+From 0.1.0 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
 
 | Advert type | Command set | Seen on |
 |---|---|---|
@@ -25,7 +25,7 @@ From 0.0.14 the integration picks the command set the way the app does: from a d
 
 Other advert types (`0x0f`, `0x12` to `0x17`) are the unsupported lights mentioned above.
 
-If the advert type is missing or not in the table, the integration falls back to the firmware string (for example `TR2407R004-01`), as it did before 0.0.14.  The model part of the string (here `R004-01`) is not always enough on its own, because different batches can report the same model but speak a different protocol: `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.  If neither tells it anything, it uses TYPE2, which is also the app's default.
+If the advert type is missing or not in the table, the integration falls back to the firmware string (for example `TR2407R004-01`), as it did before 0.1.0.  The model part of the string (here `R004-01`) is not always enough on its own, because different batches can report the same model but speak a different protocol: `TR2407R004-01` (2024) uses TYPE1 but `TR2503R004-01` (2025) uses TYPE2.  If neither tells it anything, it uses TYPE2, which is also the app's default.
 
 Lights are discovered automatically the way the app finds them: by the manufacturer data in their Bluetooth advert (company `0x5254` with data starting `00 61`, or company `0x05d6` with data starting `AT`), as well as by a Bluetooth name starting `ISP-`, `IDL-` or `ULK-`.  The app never looks at the name, so lights with other names, and lights whose advert arrives without a name at weak signal, are found too.  Discovery ignores the unsupported lights listed above (advert types `0x0f` and `0x12` to `0x17`).  It also ignores an unknown advert type unless the name starts with one of the three prefixes above.  Some controllers do not expose the firmware string at the usual location.  The integration looks for it in a few places, and if the read failed because of a weak Bluetooth link (the device page shows `unknown` as the firmware), it reads the firmware again the next time the light connects.  The log has an `Advert check` line saying what the advert and the firmware string each pick.  If they disagree, the advert wins and a warning asks you to report it, because that is something we haven't seen yet.  If your light does not respond to commands, use the **Command set** option to try the other set (see Options below) and log an issue with your diagnostics: on the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It contains the advert data, firmware string and command type.
 
@@ -38,14 +38,14 @@ If a light is powered on but never shows up as discovered, it may be too far fro
 - Set brightness
 - Effects and effect speed
 - Two-colour styles on TYPE2 lights (see below)
-- Pixel painting: paint single LEDs from a dashboard card or an action (beta, see below)
+- Pixel painting: paint single LEDs from a dashboard card or an action (see below)
 - Automatic discovery of supported devices in Home Assistant
 
 ### Effects
 
-TYPE1 lights have the 11 effects the app offers: **Effect 01** to **Effect 08**, **Effect 10**, **Effect 11** and **Effect 12**.  The number is the effect number the light takes.  Before 0.0.14 the list was 01 to 10, so **Effect 09** sent the one effect number the app never uses, and 11 and 12 were missing.
+TYPE1 lights have the 11 effects the app offers: **Effect 01** to **Effect 08**, **Effect 10**, **Effect 11** and **Effect 12**.  The number is the effect number the light takes.  Before 0.1.0 the list was 01 to 10, so **Effect 09** sent the one effect number the app never uses, and 11 and 12 were missing.
 
-TYPE2 lights have 10 effects, **Effect 01** to **Effect 10**.  Effects 01 to 09 are the same as before 0.0.14.  **Effect 10** used to send an effect number the app never uses, which could freeze some strips (#62), and now sends the one effect HA never sent before.
+TYPE2 lights have 10 effects, **Effect 01** to **Effect 10**.  Effects 01 to 09 are the same as before 0.1.0.  **Effect 10** used to send an effect number the app never uses, which could freeze some strips (#62), and now sends the one effect HA never sent before.
 
 The effect colours are the app's default palette.  The effect speed slider works on both types.
 
@@ -53,15 +53,15 @@ The effect colours are the app's default palette.  The effect speed slider works
 
 TYPE2 lights also have **Style 01** to **Style 10**, the app's ten static styles.  Every style takes two colours: the first is the light's colour, the second comes from a second light entity called **Second colour**, which is only available while a style is showing (white until you change it, black when you turn it off).  The app doesn't name its styles, so try them to see what each one does.  While a style is showing, changing the main light's colour changes the style's first colour and the style keeps running, as on the app's style screen.  To go back to a plain colour, pick **off** in the effect list.
 
-### Changes to the commands in 0.0.14
+### Changes to the commands in 0.1.0
 
-0.0.14 sends the same bytes as the app, read from the app's own code ([app_protocol.md](app_protocol.md)).  What you might notice:
+0.1.0 sends the same bytes as the app, read from the app's own code ([app_protocol.md](app_protocol.md)).  What you might notice:
 
 - **TYPE1**: colours go out at full strength with brightness as its own `LIGHT` command, effects follow the brightness slider (they used to be fixed at 12%), and the speed slider works.  The app's effect data is sent one frame at a time, waiting for the light's reply, which may fix effects that looked the same as each other (#51).
-- **TYPE2**: colours use the full range.  Before 0.0.14 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  The cap came from an early capture of the iDeal LED app's DIY screen, which looked like 5-bit colour but was the app dimming red to 25% of 50% brightness.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
-- If a TYPE2 light that worked before 0.0.14 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
+- **TYPE2**: colours use the full range.  Before 0.1.0 they were capped at about an eighth of it, so lights can be brighter at the same slider position.  The cap came from an early capture of the iDeal LED app's DIY screen, which looked like 5-bit colour but was the app dimming red to 25% of 50% brightness.  A plain colour no longer sends dim red as its second colour.  The effect colour list is sent in the app's format and waits for the light's replies; the old one was one byte short (#62).
+- If a TYPE2 light that worked before 0.1.0 misbehaves now, set **Command set** to **TYPE2 (old packets)** in the options and please log an issue.
 
-## Pixel painting (beta, 0.0.15)
+## Pixel painting
 
 Paint the LEDs one at a time and keep the picture on the light, like the DIY screen in the app.  There is a dashboard card for people and three actions for automations.
 
@@ -203,7 +203,7 @@ Add this repo to HACS as a custom repo. Click through:
 - Restart Home Assistant
 - iDeal LED devices should start to appear in your Integrations page
 
-To install a beta, such as v0.0.15b4 with pixel painting, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
+To install a beta, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
 
 ### Options
 
@@ -212,7 +212,7 @@ Open Settings -> Devices & Services -> iDeal LED -> Configure to change:
 - **Disconnect delay**: seconds of inactivity before the integration drops the Bluetooth connection. `0` means never disconnect.
 - **Settle time**: seconds to wait after connecting before the first command (0 to 10, default 3). Raise this if the light turns itself back on after being switched off.
 - **Colour gamma**: gamma correction for colours, 1 to 3 (default 1, which is off). Try `2.2` if mixed colours look wrong, for example purple looking light blue. It only changes the colour balance, not the brightness.
-- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces a command set instead of picking one from the advert and firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. **TYPE2 (old packets)** sends TYPE2 exactly as 0.0.13.2 did, for a TYPE2 light that worked before 0.0.14 and doesn't now. While a set is forced, the logs and diagnostics show both the forced set and the one detection picked.
+- **Command set**: leave this on **Auto** unless you are asked to change it in a GitHub issue. It forces a command set instead of picking one from the advert and firmware string, so you can try the other set when on/off works but colour, brightness or effects do nothing. The wrong set stops those working, so set it back to Auto if it does not help. **TYPE2 (old packets)** sends TYPE2 exactly as 0.0.13.2 did, for a TYPE2 light that worked before 0.1.0 and doesn't now. While a set is forced, the logs and diagnostics show both the forced set and the one detection picked.
 - **Pixel painting: number of LEDs**: strips, garlands and curtains only.  `0` (the default) uses the count the light reports, or 100 if it reports none.  Set it if the paint card shows more or fewer LEDs than the light has.
 
 ### Colours look off?
