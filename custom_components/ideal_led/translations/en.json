@@ -44,7 +44,7 @@
           "paint_led_count": "Pixel painting: number of LEDs (0 = automatic)"
         },
         "data_description": {
-          "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.0.14 and does not now. Set back to Auto when you are done.",
+          "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.1.0 and does not now. Set back to Auto when you are done.",
           "paint_led_count": "Strips, garlands and curtains only (trees and matrix lights have a fixed grid). Leave on 0 to use the count the light reports, or 100 if it reports none. Set it if the paint card shows more or fewer LEDs than the light has."
         }
       }
