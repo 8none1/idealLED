@@ -1215,9 +1215,32 @@ class IDEALLEDInstance(PaintMixin):
             LOGGER.debug("%s: Connected", self.name)
             resolved = self._resolve_characteristics(client.services)
             if not resolved:
-                # Try to handle services failing to load
-                resolved = self._resolve_characteristics(await client.get_services())
-            self._cached_services = client.services if resolved else None
+                # The characteristics are missing, so the services bleak and BlueZ
+                # cached for this device are stale.  Bleak 1.0 dropped
+                # get_services(), and client.services only hands back that same
+                # stale collection, so throw the cache away and rediscover on a
+                # fresh connection.
+                LOGGER.debug(
+                    "%s: Characteristics missing, clearing the service cache and reconnecting",
+                    self.name,
+                )
+                self._cached_services = None
+                await client.clear_cache()
+                await client.disconnect()
+                client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    self._device,
+                    self.name,
+                    self._disconnected,
+                    ble_device_callback=lambda: self._device,
+                )
+                resolved = self._resolve_characteristics(client.services)
+            if not resolved:
+                await client.disconnect()
+                raise Exception(
+                    f"{self.name}: Device is missing the characteristics this integration needs"
+                )
+            self._cached_services = client.services
 
             self._client = client
             self._reset_disconnect_timer()
