@@ -20,7 +20,10 @@ aiousbwatcher                    # homeassistant.components.usb, imported by blu
 serialx                          # homeassistant.components.usb
 pyudev                           # homeassistant.components.usb
 usb-devices                      # homeassistant.components.usb
-habluetooth                      # homeassistant.components.bluetooth
+habluetooth==7.1.2               # homeassistant.components.bluetooth: must match
+                                 # the pin in that component's manifest.json, since
+                                 # pytest-homeassistant-custom-component patches
+                                 # internals that move between major versions
 bluetooth-adapters               # homeassistant.components.bluetooth
 bluetooth-auto-recovery          # homeassistant.components.bluetooth
 bluetooth-data-tools             # homeassistant.components.bluetooth
