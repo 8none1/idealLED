@@ -1,5 +1,11 @@
 # iDeal LED control
 
+> **Fork `dmitrkov/idealLED`, branch `home`.**  `main` mirrors upstream.  Added here:
+>
+> - A light that was silent for 2 minutes and is heard again is shown as on, because these lights turn on when they get power.  While silent, its state is unknown.  The `state_source` attribute is `command` or `power`.
+> - TYPE2 lights that ack on/off get the command again if the ack is missing (3 tries), then the action fails and the state is unknown.
+> - TYPE1 lights answer nothing, so they are marked `assumed_state`.  A plain `light.turn_on` is always sent.
+
 ![image](https://github.com/8none1/idealLED/assets/6552931/c5fcd8fc-440a-48dd-abe4-d6fdd2e4a422)
 
 > **New in 0.1.0: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the latest release, [v0.1.0](https://github.com/8none1/idealLED/releases/tag/v0.1.0), together with everything this page says is new in 0.1.0.  See [Pixel painting](#pixel-painting) below.

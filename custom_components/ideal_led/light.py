@@ -236,6 +236,15 @@ class IDEALLEDLight(LightEntity):
         return self._instance.is_on
 
     @property
+    def assumed_state(self) -> bool:
+        return self._instance.assumed_state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # "command", "power" (lit up by itself when power came back) or None
+        return {"state_source": self._instance.state_source}
+
+    @property
     def effect_list(self):
         return self._instance.effect_list
 
@@ -307,7 +316,8 @@ class IDEALLEDLight(LightEntity):
         # Serialised with pixel painting (paint_device.py), which takes the same lock
         async with self._instance.command_lock:
             LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
-            if not self.is_on:
+            # A plain turn_on always sends: HA may be wrong about the light being on
+            if not self.is_on or not kwargs:
                 await self._instance.turn_on()
                 
             if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:

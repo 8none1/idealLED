@@ -1,11 +1,13 @@
 import asyncio
+from datetime import timedelta
 
 # from datetime import datetime
 from homeassistant.components import bluetooth
 from homeassistant.core import callback as hass_callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.components.light import EFFECT_OFF, ColorMode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from bluetooth_data_tools import monotonic_time_coarse
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTCharacteristic, BleakGATTServiceCollection
 from bleak.exc import BleakDBusError
@@ -23,6 +25,7 @@ import traceback
 import logging
 import colorsys
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_interval
 from .const import (
     COMMAND_BYTES,
     COMMAND_LOOKUP,
@@ -76,6 +79,12 @@ TYPE1_FRAME_COLOURS = 3
 # Writes used to be blind, so a device that never acks still gets everything,
 # just this much slower.
 ACK_TIMEOUT = 1.0
+# How many times TURN is sent to a light that acks it, until it does.
+TURN_ATTEMPTS = 3
+# A light neither heard nor connected for this many seconds has no power (or is
+# out of range).  The lights advertise every few seconds.
+POWER_LOST_AFTER = 120
+PRESENCE_INTERVAL = timedelta(seconds=30)
 
 NAME_ARRAY = list(NAME_PREFIXES)
 WRITE_CMD_CHARACTERISTIC_UUIDS = ["d44bc439-abfd-45a2-b575-925416129600"]
@@ -291,6 +300,12 @@ class IDEALLEDInstance(PaintMixin):
         self._disconnect_timer: asyncio.TimerHandle | None = None
         self._expected_disconnect = False
         self._is_on = None
+        # How is_on is known: "command", "power" (see check_presence) or None
+        self.state_source: str | None = None
+        # Monotonic time the light was last heard or connected
+        self._last_heard: float | None = None
+        # This light has answered TURN with TURNOK, so a missing ack means something
+        self._acks_turn = False
         # self._rgb_color = (255,0,0)
         self._hs_color = (0, 0)
         self._brightness = 255
@@ -716,6 +731,47 @@ class IDEALLEDInstance(PaintMixin):
             bluetooth.BluetoothScanningMode.PASSIVE,
         )
 
+    @hass_callback
+    def check_presence(self, _now=None) -> None:
+        """Work out a power cut from the light's silence.
+
+        The light cannot report whether it is lit: no command asks for it, and
+        the advert is the same on and off.  But it lights up by itself when it
+        gets power, so a light that was silent and is heard again is on.  While
+        it is silent its state is unknown.  A connected light does not
+        advertise, so a connection counts as hearing it.
+        """
+        now = monotonic_time_coarse()
+        if self._client is not None and self._client.is_connected:
+            self._last_heard = now
+            return
+        info = bluetooth.async_last_service_info(self._hass, self._mac, connectable=False)
+        previous = self._last_heard
+        if info is not None and (previous is None or info.time > previous):
+            self._last_heard = info.time
+            if previous is not None and info.time - previous > POWER_LOST_AFTER:
+                LOGGER.info("%s: heard again after %.0f s, so it is on", self.name, info.time - previous)
+                self._set_state(True, "power")
+                self._notify_update()
+        elif (
+            previous is not None
+            and now - previous > POWER_LOST_AFTER
+            and self._is_on is not None
+        ):
+            LOGGER.info("%s: not heard for %.0f s, state unknown", self.name, now - previous)
+            self._set_state(None, None)
+            self._notify_update()
+
+    def async_track_presence(self) -> Callable[[], None]:
+        """Run check_presence regularly, and return the unsubscribe callback."""
+        return async_track_time_interval(
+            self._hass, self.check_presence, PRESENCE_INTERVAL, cancel_on_shutdown=True
+        )
+
+    def _set_state(self, is_on: bool | None, source: str | None) -> None:
+        self._is_on = is_on
+        self.state_source = source
+
     def refresh_command_type(self) -> None:
         """Pick up the advert device type before a command's bytes are built.
 
@@ -756,6 +812,11 @@ class IDEALLEDInstance(PaintMixin):
     @property
     def is_on(self):
         return self._is_on
+
+    @property
+    def assumed_state(self) -> bool:
+        """TYPE1 lights answer nothing, so HA can only assume their state."""
+        return self._command_type == "TYPE1"
 
     @property
     def brightness(self):
@@ -1149,14 +1210,35 @@ class IDEALLEDInstance(PaintMixin):
         else:
             self._notify_update()
 
+    async def _write_turn(self, packet: bytearray) -> None:
+        """Send on or off, again if a light that acks TURN did not ack it."""
+        for _attempt in range(TURN_ATTEMPTS):
+            if self._command_type == "TYPE1":
+                await self._write(packet)
+                return
+            ack = self._expect_ack("TURNOK", b"TURNOK")
+            try:
+                await self._write(packet)
+            except BaseException:
+                self._ack_waiters.remove(ack)
+                raise
+            if await self._wait_ack(ack):
+                self._acks_turn = True
+                return
+            if not self._acks_turn:
+                return  # may be a light that never acks TURN
+        self._set_state(None, None)
+        self._notify_update()
+        raise HomeAssistantError(f"{self.name} did not confirm the command")
+
     @retry_bluetooth_connection_error
     async def turn_on(self):
         self.refresh_command_type()
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 4E 00 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_on_bytes"]
-        await self._write(packet)
-        self._is_on = True
+        await self._write_turn(packet)
+        self._set_state(True, "command")
 
     @retry_bluetooth_connection_error
     async def turn_off(self):
@@ -1164,8 +1246,8 @@ class IDEALLEDInstance(PaintMixin):
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 46 46 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_off_bytes"]
-        await self._write(packet)
-        self._is_on = False
+        await self._write_turn(packet)
+        self._set_state(False, "command")
 
     @retry_bluetooth_connection_error
     async def update(self):

@@ -68,6 +68,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception:  # noqa: BLE001 - the lights must work without this
         LOGGER.exception("Could not follow the adverts of %s", instance.name)
 
+    entry.async_on_unload(instance.async_track_presence())
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
