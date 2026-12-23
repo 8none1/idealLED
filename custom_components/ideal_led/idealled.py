@@ -289,7 +289,6 @@ class IDEALLEDInstance(PaintMixin):
         self._connect_lock: asyncio.Lock = asyncio.Lock()
         self._client: BleakClientWithServiceCache | None = None
         self._disconnect_timer: asyncio.TimerHandle | None = None
-        self._cached_services: BleakGATTServiceCollection | None = None
         self._expected_disconnect = False
         self._is_on = None
         # self._rgb_color = (255,0,0)
@@ -1209,7 +1208,6 @@ class IDEALLEDInstance(PaintMixin):
                 self._device,
                 self.name,
                 self._disconnected,
-                cached_services=self._cached_services,
                 ble_device_callback=lambda: self._device,
             )
             LOGGER.debug("%s: Connected", self.name)
@@ -1219,12 +1217,12 @@ class IDEALLEDInstance(PaintMixin):
                 # cached for this device are stale.  Bleak 1.0 dropped
                 # get_services(), and client.services only hands back that same
                 # stale collection, so throw the cache away and rediscover on a
-                # fresh connection.
+                # fresh connection.  (Bleak has cached services itself since
+                # 0.17, which is why there is no cache of our own to drop.)
                 LOGGER.debug(
                     "%s: Characteristics missing, clearing the service cache and reconnecting",
                     self.name,
                 )
-                self._cached_services = None
                 await client.clear_cache()
                 await client.disconnect()
                 client = await establish_connection(
@@ -1240,7 +1238,6 @@ class IDEALLEDInstance(PaintMixin):
                 raise Exception(
                     f"{self.name}: Device is missing the characteristics this integration needs"
                 )
-            self._cached_services = client.services
 
             self._client = client
             self._reset_disconnect_timer()
