@@ -84,7 +84,6 @@ async def test_connect_resolves_characteristics(hass: HomeAssistant) -> None:
     assert instance._read_uuid.uuid == NOTIFY
     assert instance._write_uuid.uuid == WRITE_CMD
     assert instance._write_colour_uuid.uuid == WRITE_COL
-    assert instance._cached_services is client.services
     assert client.notified == [instance._read_uuid]
     assert not client.cache_cleared
 
@@ -92,8 +91,7 @@ async def test_connect_resolves_characteristics(hass: HomeAssistant) -> None:
 async def test_stale_service_cache_is_cleared_and_rediscovered(hass: HomeAssistant) -> None:
     """Issue #75: missing characteristics clear the cache and reconnect, no get_services()."""
     instance = _instance(hass)
-    instance._cached_services = FakeServices([])
-    stale = FakeClient([])  # the device's services came back empty
+    stale = FakeClient([])  # the device's cached services came back empty
     fresh = FakeClient([NOTIFY, WRITE_CMD, WRITE_COL])
     clients = [stale, fresh]
     calls: list[dict] = []
@@ -106,10 +104,10 @@ async def test_stale_service_cache_is_cleared_and_rediscovered(hass: HomeAssista
         await instance._ensure_connected()
 
     assert stale.cache_cleared and stale.disconnected
-    # The second attempt must not hand the stale services back to the client
-    assert len(calls) == 2 and calls[1].get("cached_services") is None
+    assert len(calls) == 2
+    # Bleak caches services itself, so nothing may hand it a collection of ours
+    assert all("cached_services" not in call for call in calls)
     assert instance._read_uuid.uuid == NOTIFY
-    assert instance._cached_services is fresh.services
     assert instance._client is fresh
 
 
@@ -126,6 +124,5 @@ async def test_characteristics_still_missing_raises(hass: HomeAssistant) -> None
     ):
         await instance._ensure_connected()
 
-    assert instance._cached_services is None
     assert instance._client is None
 
