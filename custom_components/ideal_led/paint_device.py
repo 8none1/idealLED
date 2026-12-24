@@ -231,6 +231,7 @@ class PaintMixin:
         # The grid and the LED count come from the command set, so make sure
         # the advert has been read before the picture is laid out (issue #69)
         self.refresh_command_type()
+        self.gallery_stop()
         self._paint_update_state(
             changes, full=full, replace=replace, motion=motion, led_motions=led_motions,
             all_motion=all_motion,
@@ -307,7 +308,8 @@ class PaintMixin:
 
     async def _paint_send(self, effective: Mapping[int, Colour | None], *, full: bool) -> None:
         """Bring the light to the stored picture.  Caller holds command_lock."""
-        if not self._is_on:
+        if not self._is_on or self.state_source != "command":
+            # Also makes it a commanded light again after a restart or a power cut
             await self.turn_on()
         if self._command_type == "TYPE1":
             await self._paint_send_type1()
@@ -332,6 +334,7 @@ class PaintMixin:
           shows the colour through LEDs never painted, so a repaint sends
           every LED (black for off), after DEN when not by bulk.
         """
+        await self.strip_part()
         count = self.paint_led_count or 0
         blank = self._paint_stale
         leds = paint.type2_leds_to_send(
@@ -432,28 +435,43 @@ class PaintMixin:
         """
         columns, rows = self._paint_type1_grid
         data = paint.type1_frame_data(self._paint_pixels, columns, rows, 1.0, self._gamma)
-        frames = paint.upload_frames(data, getattr(self._client, "mtu_size", None))
-        start = self._expect_ack("DATSOK", _ack_named(b"DATSOK"))
-        await self._write(paint.type1_upload_start_packet(len(data)))
-        if not await self._wait_ack(start):
-            raise RuntimeError("the light did not answer DATS (DATSOK)")
-        for index, frame in enumerate(frames):
-            ack = self._expect_ack(f"REOK {index}", self._upload_ack_or_error(b"REOK"))
-            await self._write_colour_data(frame)
-            if not await self._wait_ack(ack):
-                raise RuntimeError(f"no REOK after picture frame {index + 1}/{len(frames)}")
-            if self._upload_error:
-                raise RuntimeError("the light replied ERROR to the picture upload")
-        done = self._expect_ack("DATCPOK", self._upload_ack_or_error(b"DATCPOK"))
-        await self._write(paint.type1_upload_end_packet())
-        if not await self._wait_ack(done) or self._upload_error:
-            raise RuntimeError("the light did not finish the picture upload (DATCPOK)")
+        await self._type1_upload(
+            paint.type1_upload_start_packet(len(data)), b"DATSOK", data, b"REOK",
+            paint.type1_upload_end_packet(), b"DATCPOK",
+        )
         await asyncio.sleep(TYPE1_AFTER_UPLOAD_GAP)
         await self._write(paint.type1_mode_packet(self._paint_motion))
         await asyncio.sleep(TYPE1_AFTER_UPLOAD_GAP)
         await self._write(self._speed_packet_type1(self._paint_motion.speed))
         await asyncio.sleep(TYPE1_AFTER_UPLOAD_GAP)
         await self._write_light_type1(self._brightness if self._brightness is not None else 255)
+
+    async def _type1_upload(
+        self, start: bytearray, started: bytes, data: bytes, acked: bytes, end: bytearray,
+        finished: bytes, progress: Callable[[int, int], None] | None = None,
+    ) -> None:
+        """Announce, send the data in frames on ...960a, finish; every step waits for its ack.
+
+        progress(frames sent, frames in all) runs before every frame and may raise to stop.
+        """
+        ack = self._expect_ack(started.decode(), self._upload_ack_or_error(started))
+        await self._write(start)
+        if not await self._wait_ack(ack) or self._upload_error:
+            raise RuntimeError(f"the light did not answer {started.decode()}")
+        frames = paint.upload_frames(data, getattr(self._client, "mtu_size", None))
+        for index, frame in enumerate(frames):
+            if progress:
+                progress(index, len(frames))
+            ack = self._expect_ack(f"{acked.decode()} {index}", self._upload_ack_or_error(acked))
+            await self._write_colour_data(frame)
+            if not await self._wait_ack(ack):
+                raise RuntimeError(f"no {acked.decode()} after frame {index + 1}/{len(frames)}")
+            if self._upload_error:
+                raise RuntimeError("the light replied ERROR to the upload")
+        ack = self._expect_ack(finished.decode(), self._upload_ack_or_error(finished))
+        await self._write(end)
+        if not await self._wait_ack(ack) or self._upload_error:
+            raise RuntimeError(f"the light did not finish the upload ({finished.decode()})")
 
     def _upload_ack_or_error(self, name: bytes):
         """Match the ack `name` or ERROR (which ends an upload, as in the app)."""

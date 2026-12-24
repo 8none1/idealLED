@@ -165,6 +165,7 @@ async def _setup(hass: HomeAssistant, advert: dict | None, fake: FakeLight, opti
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     instance = hass.data[DOMAIN][entry.entry_id]
+    instance._joined = False  # see test_ha_strip.py
     fake.instance = instance
     return entry, instance, patches
 
@@ -731,6 +732,8 @@ async def test_adverts_are_followed_from_setup(hass: HomeAssistant):
     unsub = Mock()
 
     def _register(hass_, callback_, match_dict, mode):
+        if mode is not idealled.bluetooth.BluetoothScanningMode.PASSIVE:
+            return Mock()  # active scans for the type: test_ha_active_scan.py
         seen["callback"] = callback_
         seen["match"] = match_dict
         seen["mode"] = mode

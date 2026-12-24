@@ -77,3 +77,82 @@ set_paint_pattern:
       selector:
         text:
           multiline: true
+
+play_gallery:
+  name: Play gallery
+  description: Show moving effects of the gallery, one after another. Curtains (0x0e) and trees (0x0d) only.
+  target:
+    entity:
+      integration: ideal_led
+      domain: light
+  fields:
+    preset:
+      name: Preset
+      description: A preset saved on the gallery card. Use this or items; with neither, the last show goes on.
+      example: New Year
+      selector:
+        text:
+    items:
+      name: Items
+      description: Ids of built-in animations (1 to 57) and own effects ("my:snow"), in order.
+      example: '["49", "20", "my:snow"]'
+      selector:
+        object:
+    interval:
+      name: Interval
+      description: Seconds per effect, at least 15, or 60 with own effects. 0 lets the light switch by itself (built-in effects only).
+      example: 60
+      selector:
+        number:
+          min: 0
+          max: 86400
+          unit_of_measurement: s
+          mode: box
+
+stop_gallery:
+  name: Stop gallery
+  description: Stop switching and keep showing one effect.
+  target:
+    entity:
+      integration: ideal_led
+      domain: light
+
+play_strip:
+  name: Play strip effect
+  description: A multicolour effect in chosen colours. Several strips run as one long strip, in the order given.
+  fields:
+    entity_id:
+      name: Strips
+      description: One to four strips (ISP-), first to last.
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: ideal_led
+            domain: light
+    effect:
+      name: Effect
+      description: Effect 01 to Effect 10.
+      required: true
+      example: Effect 01
+      selector:
+        text:
+    colors:
+      name: Colours
+      description: Up to 7 colours as [red, green, blue]. Without them the app's rainbow is used.
+      example: "[[0, 40, 255], [120, 200, 255], [255, 255, 255]]"
+      selector:
+        object:
+    speed:
+      name: Speed
+      selector:
+        number:
+          min: 1
+          max: 100
+    brightness:
+      name: Brightness
+      selector:
+        number:
+          min: 1
+          max: 255

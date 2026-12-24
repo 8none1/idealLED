@@ -1,11 +1,13 @@
 import asyncio
+from datetime import timedelta
 
 # from datetime import datetime
 from homeassistant.components import bluetooth
 from homeassistant.core import callback as hass_callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.components.light import EFFECT_OFF, ColorMode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from bluetooth_data_tools import monotonic_time_coarse
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTCharacteristic, BleakGATTServiceCollection
 from bleak.exc import BleakDBusError
@@ -21,8 +23,10 @@ from typing import Any, TypeVar, cast, Tuple
 from collections.abc import Callable
 import traceback
 import logging
+import re
 import colorsys
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_interval
 from .const import (
     COMMAND_BYTES,
     COMMAND_LOOKUP,
@@ -50,6 +54,9 @@ from .const import (
 
 from .paint import PAINT_EFFECT
 from .paint_device import PaintMixin
+from .gallery import GALLERY_EFFECTS
+from .gallery_device import RESTARTING_COMMANDS, GalleryMixin
+from .strip_device import StripMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +83,12 @@ TYPE1_FRAME_COLOURS = 3
 # Writes used to be blind, so a device that never acks still gets everything,
 # just this much slower.
 ACK_TIMEOUT = 1.0
+# How many times TURN is sent to a light that acks it, until it does.
+TURN_ATTEMPTS = 3
+# A light neither heard nor connected for this many seconds has no power (or is
+# out of range).  The lights advertise every few seconds.
+POWER_LOST_AFTER = 120
+PRESENCE_INTERVAL = timedelta(seconds=30)
 
 NAME_ARRAY = list(NAME_PREFIXES)
 WRITE_CMD_CHARACTERISTIC_UUIDS = ["d44bc439-abfd-45a2-b575-925416129600"]
@@ -267,7 +280,7 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
     return cast(WrapFuncType, _async_wrap_retry_bluetooth_connection_error)
 
 
-class IDEALLEDInstance(PaintMixin):
+class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
     def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO, paint_led_count: int = 0) -> None:
         # Config entry that owns the device; None for the config flow's instance
         self._entry_id = entry_id
@@ -291,6 +304,12 @@ class IDEALLEDInstance(PaintMixin):
         self._disconnect_timer: asyncio.TimerHandle | None = None
         self._expected_disconnect = False
         self._is_on = None
+        # How is_on is known: "command", "power" (see check_presence) or None
+        self.state_source: str | None = None
+        # Monotonic time the light was last heard or connected
+        self._last_heard: float | None = None
+        # This light has answered TURN with TURNOK, so a missing ack means something
+        self._acks_turn = False
         # self._rgb_color = (255,0,0)
         self._hs_color = (0, 0)
         self._brightness = 255
@@ -320,10 +339,14 @@ class IDEALLEDInstance(PaintMixin):
         # The advert device type picks the command type when it is known,
         # like the app does (see _detect_model and refresh_advert)
         self._advert: dict | None = None
-        self._read_advert()
+        if not self._read_advert():
+            self._recall_advert()
         self._model = self._detect_model()
         # Pixel painting (paint_device.py)
         self._init_paint(paint_led_count)
+        # Moving effects (gallery_device.py)
+        self._init_gallery()
+        self._init_strip()
 
         LOGGER.debug(
             f"Model information for device {self.name} : ModelNo {self._model}. MAC: {self._mac}. Delay: {self._delay}"
@@ -504,6 +527,8 @@ class IDEALLEDInstance(PaintMixin):
     async def _write(self, data: bytearray):
         """Send command to device and read response."""
         await self._ensure_connected()
+        if bytes(data[1:]).startswith(RESTARTING_COMMANDS):
+            self._effect_restarted_at = monotonic_time_coarse()
         ciphered_data = _aes_ecb_encrypt(SECRET_ENCRYPTION_KEY, data)
         await self._write_while_connected(ciphered_data)
 
@@ -662,6 +687,18 @@ class IDEALLEDInstance(PaintMixin):
         self._advert = advert
         return self.advert_device_type is not None and self.advert_device_type != previous
 
+    def _recall_advert(self) -> None:
+        """Take the device type from the device page, where the last advert left it.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively: after a restart the type may
+        not be heard for a long time.
+        """
+        device = self._registry_device(dr.async_get(self._hass))
+        match = re.fullmatch(r"Advert type 0x([0-9a-f]{2})", (device and device.hw_version) or "")
+        if match:
+            self._advert = parse_advert({}) | {"device_type": int(match[1], 16)}
+
     def refresh_advert(self) -> None:
         """Read the last advert HA saw for this device and act on a new device type.
 
@@ -704,17 +741,86 @@ class IDEALLEDInstance(PaintMixin):
 
         Registering replays the adverts Home Assistant has already seen, so a
         light in the cache is picked up at once.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively, so while the type is unknown
+        ask Home Assistant for active scans too.
         """
+        matcher = {"address": self._mac.upper(), "connectable": False}
+        stop_active: Callable[[], None] | None = None
+
+        @hass_callback
+        def _stop_active() -> None:
+            nonlocal stop_active
+            if stop_active is not None:
+                stop_active()
+                stop_active = None
+
         @hass_callback
         def _advert_seen(service_info, change) -> None:
             self.refresh_advert()
+            if stop_active is not None and self.advert_device_type is not None:
+                # Not from inside Home Assistant's loop over its callbacks
+                self._hass.loop.call_soon(_stop_active)
 
-        return bluetooth.async_register_callback(
-            self._hass,
-            _advert_seen,
-            {"address": self._mac.upper(), "connectable": False},
-            bluetooth.BluetoothScanningMode.PASSIVE,
+        if self.advert_device_type is None:
+            stop_active = bluetooth.async_register_callback(
+                self._hass,
+                lambda service_info, change: None,
+                matcher,
+                bluetooth.BluetoothScanningMode.ACTIVE,
+            )
+        stop_passive = bluetooth.async_register_callback(
+            self._hass, _advert_seen, matcher, bluetooth.BluetoothScanningMode.PASSIVE
         )
+
+        @hass_callback
+        def _unsubscribe() -> None:
+            stop_passive()
+            _stop_active()
+
+        return _unsubscribe
+
+    @hass_callback
+    def check_presence(self, _now=None) -> None:
+        """Work out a power cut from the light's silence.
+
+        The light cannot report whether it is lit: no command asks for it, and
+        the advert is the same on and off.  But it lights up by itself when it
+        gets power, so a light that was silent and is heard again is on.  While
+        it is silent its state is unknown.  A connected light does not
+        advertise, so a connection counts as hearing it.
+        """
+        now = monotonic_time_coarse()
+        if self._client is not None and self._client.is_connected:
+            self._last_heard = now
+            return
+        info = bluetooth.async_last_service_info(self._hass, self._mac, connectable=False)
+        previous = self._last_heard
+        if info is not None and (previous is None or info.time > previous):
+            self._last_heard = info.time
+            if previous is not None and info.time - previous > POWER_LOST_AFTER:
+                LOGGER.info("%s: heard again after %.0f s, so it is on", self.name, info.time - previous)
+                self._set_state(True, "power")
+                self._notify_update()
+        elif (
+            previous is not None
+            and now - previous > POWER_LOST_AFTER
+            and self._is_on is not None
+        ):
+            LOGGER.info("%s: not heard for %.0f s, state unknown", self.name, now - previous)
+            self._set_state(None, None)
+            self._notify_update()
+
+    def async_track_presence(self) -> Callable[[], None]:
+        """Run check_presence regularly, and return the unsubscribe callback."""
+        return async_track_time_interval(
+            self._hass, self.check_presence, PRESENCE_INTERVAL, cancel_on_shutdown=True
+        )
+
+    def _set_state(self, is_on: bool | None, source: str | None) -> None:
+        self._is_on = is_on
+        self.state_source = source
 
     def refresh_command_type(self) -> None:
         """Pick up the advert device type before a command's bytes are built.
@@ -758,6 +864,11 @@ class IDEALLEDInstance(PaintMixin):
         return self._is_on
 
     @property
+    def assumed_state(self) -> bool:
+        """TYPE1 lights answer nothing, so HA can only assume their state."""
+        return self._command_type == "TYPE1"
+
+    @property
     def brightness(self):
         return self._brightness
 
@@ -799,6 +910,8 @@ class IDEALLEDInstance(PaintMixin):
         # "Picture" shows the painted picture again; listed once there is one
         if self.supports_paint and (self._paint_pixels or self.picture_showing):
             effects.append(PAINT_EFFECT)
+        if self.supports_gallery:
+            effects += GALLERY_EFFECTS
         return effects
 
     @property
@@ -854,6 +967,7 @@ class IDEALLEDInstance(PaintMixin):
         # brightness-only turn_on repaints a light changed outside HA (#57).
         brightness = max(0, min(255, brightness))
         self._brightness = brightness
+        self.gallery_brightness_changed(brightness)
         if self._command_type == "TYPE1":
             # TYPE1 brightness is its own LIGHT command, for colours and
             # effects alike, so there's no need to resend COLO or EFF.
@@ -1025,7 +1139,7 @@ class IDEALLEDInstance(PaintMixin):
         packet[6] = 0
         packet[7] = 100
         packet[8] = max(0, min(100, self._effect_speed))
-        packet[9] = len(EFFECT_PALETTE_TYPE2)
+        packet[9] = len((self.effect_colours or EFFECT_PALETTE_TYPE2))
         packet[10] = pct
         LOGGER.debug(
             "%s: MULT effect %s, speed %s, brightness %s%%: %s",
@@ -1048,7 +1162,7 @@ class IDEALLEDInstance(PaintMixin):
         index byte counts too), no padding and no waiting for acks (#62).
         """
         data = bytearray()
-        for colour in EFFECT_PALETTE_TYPE2:
+        for colour in (self.effect_colours or EFFECT_PALETTE_TYPE2):
             data += bytes(int(c * pct / 100) for c in colour)
         reported_mtu = getattr(self._client, "mtu_size", None)
         mtu = reported_mtu or 23
@@ -1149,14 +1263,35 @@ class IDEALLEDInstance(PaintMixin):
         else:
             self._notify_update()
 
+    async def _write_turn(self, packet: bytearray) -> None:
+        """Send on or off, again if a light that acks TURN did not ack it."""
+        for _attempt in range(TURN_ATTEMPTS):
+            if self._command_type == "TYPE1":
+                await self._write(packet)
+                return
+            ack = self._expect_ack("TURNOK", b"TURNOK")
+            try:
+                await self._write(packet)
+            except BaseException:
+                self._ack_waiters.remove(ack)
+                raise
+            if await self._wait_ack(ack):
+                self._acks_turn = True
+                return
+            if not self._acks_turn:
+                return  # may be a light that never acks TURN
+        self._set_state(None, None)
+        self._notify_update()
+        raise HomeAssistantError(f"{self.name} did not confirm the command")
+
     @retry_bluetooth_connection_error
     async def turn_on(self):
         self.refresh_command_type()
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 4E 00 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_on_bytes"]
-        await self._write(packet)
-        self._is_on = True
+        await self._write_turn(packet)
+        self._set_state(True, "command")
 
     @retry_bluetooth_connection_error
     async def turn_off(self):
@@ -1164,8 +1299,8 @@ class IDEALLEDInstance(PaintMixin):
         # packet = bytearray.fromhex("05 54 55 52 4E 01 00 00 00 00 00 00 00 00 00 00")
         # packet = bytearray.fromhex("06 4C 45 44 4F 46 46 00 00 00 00 00 00 00 00 00")
         packet = COMMAND_BYTES[self._command_type]["turn_off_bytes"]
-        await self._write(packet)
-        self._is_on = False
+        await self._write_turn(packet)
+        self._set_state(False, "command")
 
     @retry_bluetooth_connection_error
     async def update(self):
@@ -1240,6 +1375,7 @@ class IDEALLEDInstance(PaintMixin):
                 )
 
             self._client = client
+            self._effect_restarted_at = monotonic_time_coarse()
             self._reset_disconnect_timer()
             # The device has definitely advertised by now, so pick up its type
             # if it wasn't known at startup
