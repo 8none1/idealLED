@@ -732,6 +732,8 @@ async def test_adverts_are_followed_from_setup(hass: HomeAssistant):
     unsub = Mock()
 
     def _register(hass_, callback_, match_dict, mode):
+        if mode is not idealled.bluetooth.BluetoothScanningMode.PASSIVE:
+            return Mock()  # active scans for the type: test_ha_active_scan.py
         seen["callback"] = callback_
         seen["match"] = match_dict
         seen["mode"] = mode

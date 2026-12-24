@@ -741,17 +741,45 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
 
         Registering replays the adverts Home Assistant has already seen, so a
         light in the cache is picked up at once.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively, so while the type is unknown
+        ask Home Assistant for active scans too.
         """
+        matcher = {"address": self._mac.upper(), "connectable": False}
+        stop_active: Callable[[], None] | None = None
+
+        @hass_callback
+        def _stop_active() -> None:
+            nonlocal stop_active
+            if stop_active is not None:
+                stop_active()
+                stop_active = None
+
         @hass_callback
         def _advert_seen(service_info, change) -> None:
             self.refresh_advert()
+            if stop_active is not None and self.advert_device_type is not None:
+                # Not from inside Home Assistant's loop over its callbacks
+                self._hass.loop.call_soon(_stop_active)
 
-        return bluetooth.async_register_callback(
-            self._hass,
-            _advert_seen,
-            {"address": self._mac.upper(), "connectable": False},
-            bluetooth.BluetoothScanningMode.PASSIVE,
+        if self.advert_device_type is None:
+            stop_active = bluetooth.async_register_callback(
+                self._hass,
+                lambda service_info, change: None,
+                matcher,
+                bluetooth.BluetoothScanningMode.ACTIVE,
+            )
+        stop_passive = bluetooth.async_register_callback(
+            self._hass, _advert_seen, matcher, bluetooth.BluetoothScanningMode.PASSIVE
         )
+
+        @hass_callback
+        def _unsubscribe() -> None:
+            stop_passive()
+            _stop_active()
+
+        return _unsubscribe
 
     @hass_callback
     def check_presence(self, _now=None) -> None:
