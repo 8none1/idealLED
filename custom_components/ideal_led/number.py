@@ -1,6 +1,6 @@
 """Number platform for ideal_led integration."""
 import logging
-from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.components.number import NumberMode, RestoreNumber
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
@@ -25,7 +25,7 @@ async def async_setup_entry(
     )
 
 
-class IDEALLEDSpeedSlider(NumberEntity):
+class IDEALLEDSpeedSlider(RestoreNumber):
     """Representation of an IDEAL LED effect speed slider."""
 
     def __init__(
@@ -72,6 +72,13 @@ class IDEALLEDSpeedSlider(NumberEntity):
         )
         return info
 
+    async def async_added_to_hass(self) -> None:
+        """The light can't tell its speed, so take the last one set."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last is not None and last.native_value:
+            self._instance._effect_speed = max(1, min(100, int(last.native_value)))
+
     @property
     def native_value(self) -> float:
         """Return the current effect speed."""
@@ -82,6 +89,7 @@ class IDEALLEDSpeedSlider(NumberEntity):
         LOGGER.debug(f"Setting effect speed to {int(value)}")
         async with self._instance.command_lock:
             await self._instance.set_effect_speed(int(value))
+        self._instance.gallery_speed_changed()
         self.async_write_ha_state()
 
     @callback

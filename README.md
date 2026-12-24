@@ -1,11 +1,5 @@
 # iDeal LED control
 
-> **Fork `dmitrkov/idealLED`, branch `home`.**  `main` mirrors upstream.  Added here:
->
-> - A light that was silent for 2 minutes and is heard again is shown as on, because these lights turn on when they get power.  While silent, its state is unknown.  The `state_source` attribute is `command` or `power`.
-> - TYPE2 lights that ack on/off get the command again if the ack is missing (3 tries), then the action fails and the state is unknown.
-> - TYPE1 lights answer nothing, so they are marked `assumed_state`.  A plain `light.turn_on` is always sent.
-
 ![image](https://github.com/8none1/idealLED/assets/6552931/c5fcd8fc-440a-48dd-abe4-d6fdd2e4a422)
 
 > **New in 0.1.0: pixel painting 🎄**  Paint your lights one LED at a time from a dashboard card, with breathe and flash on each LED.  It's in the latest release, [v0.1.0](https://github.com/8none1/idealLED/releases/tag/v0.1.0), together with everything this page says is new in 0.1.0.  See [Pixel painting](#pixel-painting) below.
@@ -183,11 +177,29 @@ python3 -m venv venv
 
 `requirements-test.txt` says what each package is for.  `pytest-homeassistant-custom-component` brings pytest and a pinned Home Assistant with it, so it decides which HA version the tests run against.  `tests/test_paint.py` also runs on its own against the pure modules (`paint.py`, `pattern.py`) when Home Assistant is not installed.
 
+## Gallery, night light and strip effects
+
+- **Gallery** for the 20 x 20 curtain (advert type `0x0e`) and tree (`0x0d`): the light gets the effects `Gallery` and `Night light`, and there is a card, `type: custom:ideal-led-gallery-card` with `entity: light.my_curtain`. It plays the app's built-in animations, 15 patterns in 19 palettes, drawn effects and your own GIFs, one after another, and saves presets.
+- **Actions**: `ideal_led.play_gallery` (`preset`, or `items` such as `["50", "my:spiral.ice"]` and `interval`), `ideal_led.stop_gallery`, and `ideal_led.play_strip`: a multicolour effect in chosen colours, on one strip or on several running as one.
+- **Speed**: the effect speed slider also sets the pace of patterns, drawn effects and GIFs (50 is as drawn, 25 more is twice as fast).
+- **Restart**: on/off, brightness, effect and speed are kept over a restart of Home Assistant.
+- The thumbnails of the built-in animations are not included (they are the app maker's). Without `<config>/ideal_led_gallery/builtin/<id>.webp` the card shows numbers.
+
+## What is known about the state
+
+The lights have no "are you on?" command, and their adverts are the same on and off.  The `state_source` attribute tells how the state shown is known:
+
+- `command`: Home Assistant sent it.
+- `power`: the light was silent for over 2 minutes and is heard again.  These lights turn on when they get power.  While silent, the state is unknown.
+- `restored`: it was on before Home Assistant restarted.
+
+TYPE2 lights that ack on and off get the command again if the ack is missing (3 tries), then the action fails and the state is unknown.  TYPE1 lights answer nothing, so they are marked `assumed_state`.
+
 ## Not supported
 
 - Discovery of current light state
 - On-chip timer functionality
-- The app's saved DIY animations (moving pictures made of several frames) and its "collections"
+- The app's "collections" of strip pictures
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 

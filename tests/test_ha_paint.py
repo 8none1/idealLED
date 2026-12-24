@@ -165,6 +165,7 @@ async def _setup(hass: HomeAssistant, advert: dict | None, fake: FakeLight, opti
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     instance = hass.data[DOMAIN][entry.entry_id]
+    instance._joined = False  # see test_ha_strip.py
     fake.instance = instance
     return entry, instance, patches
 

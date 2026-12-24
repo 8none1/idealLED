@@ -41,10 +41,11 @@ else:
 from homeassistant.util.color import match_max_scale
 from homeassistant.helpers import device_registry
 from homeassistant.helpers import entity_platform
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from . import paint, pattern
+from . import gallery, gallery_api, paint, pattern
 
 LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({vol.Required(CONF_MAC): cv.string})
@@ -82,6 +83,7 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
     platform.async_register_entity_service(
         SERVICE_SET_PAINT_PATTERN, SET_PAINT_PATTERN_FIELDS, _async_set_paint_pattern
     )
+    gallery_api.async_register_actions(platform)
 
 
 SERVICE_PAINT_LEDS = "paint_leds"
@@ -198,7 +200,7 @@ async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> No
         raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
 
 
-class IDEALLEDLight(LightEntity):
+class IDEALLEDLight(LightEntity, RestoreEntity):
     def __init__(
         self, idealledinstance: IDEALLEDInstance, name: str, entry_id: str
     ) -> None:
@@ -242,7 +244,15 @@ class IDEALLEDLight(LightEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         # "command", "power" (lit up by itself when power came back) or None
-        return {"state_source": self._instance.state_source}
+        attributes = {"state_source": self._instance.state_source}
+        if self._instance.supports_gallery:
+            show = self._instance.gallery_show
+            attributes |= {
+                "gallery_active": self._instance.gallery_active,
+                "gallery_item": self._instance.gallery_item,
+                "gallery_preset": show.preset if show else None,
+            }
+        return attributes
 
     @property
     def effect_list(self):
@@ -313,6 +323,12 @@ class IDEALLEDLight(LightEntity):
         return False
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        if await self._async_turn_on_gallery(kwargs):
+            self.async_write_ha_state()
+            return
+        if ATTR_EFFECT in kwargs or ATTR_HS_COLOR in kwargs:
+            self._instance.gallery_stop()
+            self._instance.effect_colours = None
         # Serialised with pixel painting (paint_device.py), which takes the same lock
         async with self._instance.command_lock:
             LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
@@ -345,11 +361,38 @@ class IDEALLEDLight(LightEntity):
                 self._effect = kwargs[ATTR_EFFECT]
                 bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
                 await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
+        self._instance.gallery_continue()
         self.async_write_ha_state()
 
+    async def _async_turn_on_gallery(self, kwargs: dict[str, Any]) -> bool:
+        """The gallery and night light effects, and a plain turn_on that continues one."""
+        instance = self._instance
+        mode = kwargs.get(ATTR_EFFECT)
+        if not kwargs and instance.gallery_mode:
+            try:
+                gallery.check_show(instance.gallery_show, instance.own_effects)
+            except gallery.GalleryError as err:
+                # An own effect was deleted: still turn the light on
+                LOGGER.info("%s: %s", self.entity_id, err)
+                instance.gallery_stop()
+                return False
+            mode = instance.gallery_mode
+        if mode not in gallery.GALLERY_EFFECTS:
+            return False
+        try:
+            await instance.gallery_play(
+                mode, brightness=kwargs.get(ATTR_BRIGHTNESS), force_on=not kwargs
+            )
+        except gallery.GalleryError as err:
+            raise HomeAssistantError(str(err)) from err
+        return True
+
     async def async_turn_off(self, **kwargs: Any) -> None:
+        # Before taking the lock: ends an upload in progress
+        self._instance.gallery_halt()
         async with self._instance.command_lock:
             await self._instance.turn_off()
+        self._instance.gallery_state_changed()
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
@@ -363,6 +406,27 @@ class IDEALLEDLight(LightEntity):
     async def async_added_to_hass(self) -> None:
         # Refresh when the second colour light changes the effect state
         self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+        await self._async_restore()
+
+    async def _async_restore(self) -> None:
+        """A restart of Home Assistant does not touch the light: it is on if it was.
+
+        state_source tells this apart from a command, so an automation can still
+        turn off what lit up by itself after a power cut.
+        """
+        instance = self._instance
+        last = await self.async_get_last_state()
+        if last is None or last.state != "on" or instance.state_source is not None:
+            return
+        instance._set_state(True, "restored")
+        if last.attributes.get(ATTR_BRIGHTNESS):
+            instance._brightness = last.attributes[ATTR_BRIGHTNESS]
+        effect = last.attributes.get(ATTR_EFFECT)
+        if effect in instance._effect_ids() or effect == paint.PAINT_EFFECT:
+            instance._effect = effect
+            instance._color_mode = ColorMode.BRIGHTNESS
+            # Whether the light still shows the stored picture is not known
+            instance._paint_mark_stale()
 
     async def update_ha_state(self) -> None:
         await self._instance.update()

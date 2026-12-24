@@ -8,7 +8,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, CONF_PAINT_LED_COUNT
 from .idealled import IDEALLEDInstance
-from . import paint_api
+from . import gallery_api, paint_api, strip_api
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -22,6 +22,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         await paint_api.async_setup_paint(hass)
     except Exception:  # noqa: BLE001 - the lights must work without painting
         LOGGER.exception("Could not set up pixel painting")
+    try:
+        await gallery_api.async_setup_gallery(hass)
+    except Exception:  # noqa: BLE001 - the lights must work without the gallery
+        LOGGER.exception("Could not set up the gallery")
+    strip_api.async_setup_strip(hass)
     return True
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -71,10 +76,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(instance.async_track_presence())
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # After the entities: setting them up resets the state
+    entry.async_on_unload(gallery_api.async_attach_device(hass, instance))
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     async def _async_stop(event: Event) -> None:
         """Close the connection."""
+        instance.gallery_halt()
         await instance.stop()
 
     entry.async_on_unload(
@@ -87,6 +95,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         instance = hass.data[DOMAIN][entry.entry_id]
+        instance.gallery_halt()
         # After any paint in progress, so it can't reconnect behind the new instance
         async with instance.command_lock:
             await instance.stop()
@@ -109,3 +118,4 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the stored paint picture of a deleted light."""
     paint_api.async_forget_device(hass, entry.data[CONF_MAC])
+    gallery_api.async_forget_device(hass, entry.data[CONF_MAC])
