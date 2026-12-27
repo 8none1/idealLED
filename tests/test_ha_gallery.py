@@ -272,6 +272,20 @@ async def test_unload_ends_the_loop(hass, curtain):
     assert curtain.writes == []
 
 
+async def test_unload_cancels_a_waiting_speed_change(hass, curtain, monkeypatch):
+    """It would send the effect again from the instance that was just unloaded."""
+    monkeypatch.setattr(gallery_device, "SPEED_REST", 0.01)
+    instance = curtain.instance
+    await instance.gallery_play(GALLERY_EFFECT, GalleryShow(("my:snow",)))
+    instance.gallery_speed_changed()
+    assert instance._gallery_speed_timer is not None
+    assert await hass.config_entries.async_unload(curtain.entry.entry_id)
+    assert instance._gallery_speed_timer is None
+    curtain.clear()
+    await asyncio.sleep(0.1)
+    assert curtain.writes == []
+
+
 @pytest.mark.parametrize("before", ["on", "anim", "connected", None])
 async def test_own_effect_waits_until_the_last_one_runs(hass, curtain, monkeypatch, before):
     """Sent earlier it would be stored mixed with the frames of that effect."""

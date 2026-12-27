@@ -177,6 +177,22 @@ async def test_restart_goes_on(hass, hass_storage):
         _stop(patches)
 
 
+@pytest.mark.parametrize("damaged", ["a string", 5, [1, 2], None])
+async def test_a_damaged_stored_light_still_loads(hass, hass_storage, damaged):
+    """A store from another version must not cost somebody their lights."""
+    hass_storage[gallery_api.STORAGE_KEY] = {
+        "version": 1, "minor_version": 1, "key": gallery_api.STORAGE_KEY,
+        "data": {"lights": {MAC: damaged}},
+    }
+    fake = Curtain()
+    _entry, _instance, patches = await _setup(hass, CURTAIN_ADVERT, fake)
+    try:
+        assert hass.states.get(LIGHT) is not None
+        assert fake.writes == []
+    finally:
+        _stop(patches)
+
+
 async def test_kind_of_light_learned_later(hass, hass_storage):
     hass_storage[gallery_api.STORAGE_KEY] = {
         "version": 1, "minor_version": 1, "key": gallery_api.STORAGE_KEY,
@@ -270,6 +286,11 @@ async def test_the_card_comes_with_the_kind_of_light(hass, hass_client):
     """The first advert may come long after the start."""
     _entry, instance, patches = await _setup(hass, None, Curtain())
     try:
+        # Home Assistant stops its own router freezing at start-up, because
+        # components are discovered after boot (http/server.py, start()).  The
+        # test server has not been through that, so do it here: without it
+        # aiohttp refuses the card and the test fails where real HA would not.
+        hass.http.app._router.freeze = lambda: None
         client = await hass_client()
         assert (await client.get(gallery_api.CARD_URL)).status == 404
         instance._advert = {"device_type": 0x0E}

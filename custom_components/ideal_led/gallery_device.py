@@ -186,6 +186,12 @@ class GalleryMixin:
 
     def gallery_halt(self) -> None:
         """Stop switching and any upload.  The mode is kept for the next turn_on."""
+        if self._gallery_speed_timer:
+            # Unloading the entry halts the light, and this timer would
+            # otherwise send an own effect again from the instance that was
+            # just unloaded, behind whichever one replaced it
+            self._gallery_speed_timer.cancel()
+            self._gallery_speed_timer = None
         if self._gallery_run:
             self._gallery_run.stopped.set()
 

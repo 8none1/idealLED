@@ -183,7 +183,9 @@ def async_attach_device(hass: HomeAssistant, device: IDEALLEDInstance) -> Callab
     data.devices[device.mac] = device
     device.own_effects = data.library.own
     device.load_own_effects = lambda: data.load(hass)
-    stored = data.lights.get(device.mac) or {}
+    stored = data.lights.get(device.mac)
+    if not isinstance(stored, dict):  # damaged or from another version
+        stored = {}
     device.gallery_shows = {
         mode: show for mode, value in (stored.get("shows") or {}).items()
         if mode in gallery.GALLERY_EFFECTS and (show := GalleryShow.from_dict(value))
