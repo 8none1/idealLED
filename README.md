@@ -166,6 +166,8 @@ Lights that are not 20 x 20 get none of this, and nothing to set up.
 3. Click the card.  It comes set up for one of your 20 x 20 lights; change `entity` if you have more than one.
 4. Click **Save**.
 
+<img src="docs/images/gallery-add-card.png" width="600" alt="The iDeal LED gallery card in the Add card dialog">
+
 Nothing else to install: the integration serves the card itself, and only once you own a light that can use it.  If the card isn't in the list, refresh the browser page (Ctrl+F5, or Cmd+Shift+R on a Mac).  On a YAML dashboard, add it by hand:
 
 ```yaml
@@ -174,6 +176,8 @@ entity: light.my_curtain
 ```
 
 **Using the card**
+
+<img src="docs/images/gallery-card.png" width="492" alt="The gallery card on the Patterns tab, with four Christmas effects chosen">
 
 Across the top are five tabs, and each one is a different source of effects:
 
