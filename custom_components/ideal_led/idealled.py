@@ -22,7 +22,9 @@ from bleak_retry_connector import (
 from typing import Any, TypeVar, cast, Tuple
 from collections.abc import Callable
 import traceback
+import inspect
 import logging
+import re
 import colorsys
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
@@ -88,6 +90,13 @@ PRESENCE_INTERVAL = timedelta(seconds=30)
 # A scanner that heard nothing at all for this long may be the one that is down.
 # Shorter than POWER_LOST_AFTER, so that it is noticed first.
 SCANNER_QUIET_AFTER = 60
+# How often to scan a light actively while its device type is unknown, and for
+# how long: habluetooth's own floors (MIN_ACTIVE_SCAN_INTERVAL, and a window is
+# clamped to at least AUTO_WINDOW_MIN_DURATION).  Only one scanner runs the
+# window, the one that last heard the light, and it is skipped while that
+# scanner is connecting, so the cost to other devices on a proxy is small.
+ACTIVE_SCAN_INTERVAL = 60
+ACTIVE_SCAN_DURATION = 10
 
 NAME_ARRAY = list(NAME_PREFIXES)
 WRITE_CMD_CHARACTERISTIC_UUIDS = ["d44bc439-abfd-45a2-b575-925416129600"]
@@ -342,7 +351,8 @@ class IDEALLEDInstance(PaintMixin):
         # The advert device type picks the command type when it is known,
         # like the app does (see _detect_model and refresh_advert)
         self._advert: dict | None = None
-        self._read_advert()
+        if not self._read_advert():
+            self._recall_advert()
         self._model = self._detect_model()
         # Pixel painting (paint_device.py)
         self._init_paint(paint_led_count)
@@ -686,6 +696,18 @@ class IDEALLEDInstance(PaintMixin):
         self._advert = advert
         return self.advert_device_type is not None and self.advert_device_type != previous
 
+    def _recall_advert(self) -> None:
+        """Take the device type from the device page, where the last advert left it.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively: after a restart the type may
+        not be heard for a long time.
+        """
+        device = self._registry_device(dr.async_get(self._hass))
+        match = re.fullmatch(r"Advert type 0x([0-9a-f]{2})", (device and device.hw_version) or "")
+        if match:
+            self._advert = parse_advert({}) | {"device_type": int(match[1], 16)}
+
     def refresh_advert(self) -> None:
         """Read the last advert HA saw for this device and act on a new device type.
 
@@ -728,16 +750,83 @@ class IDEALLEDInstance(PaintMixin):
 
         Registering replays the adverts Home Assistant has already seen, so a
         light in the cache is picked up at once.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively, so while the type is unknown
+        ask Home Assistant for active scans too.
         """
+        matcher = {"address": self._mac.upper(), "connectable": False}
+        stop_active: Callable[[], None] | None = None
+
+        @hass_callback
+        def _stop_active() -> None:
+            nonlocal stop_active
+            if stop_active is not None:
+                stop_active()
+                stop_active = None
+
         @hass_callback
         def _advert_seen(service_info, change) -> None:
             self.refresh_advert()
+            if stop_active is not None and self.advert_device_type is not None:
+                # Not from inside Home Assistant's loop over its callbacks
+                self._hass.loop.call_soon(_stop_active)
 
+        if self.advert_device_type is None:
+            stop_active = self._register_active_scan(matcher)
+        stop_passive = bluetooth.async_register_callback(
+            self._hass, _advert_seen, matcher, bluetooth.BluetoothScanningMode.PASSIVE
+        )
+
+        @hass_callback
+        def _unsubscribe() -> None:
+            stop_passive()
+            _stop_active()
+
+        return _unsubscribe
+
+    def _register_active_scan(self, matcher: dict) -> Callable[[], None]:
+        """Ask Home Assistant to scan this light actively, and return the cancel callback.
+
+        Home Assistant runs one active window per request every
+        ACTIVE_SCAN_INTERVAL, counted from the moment the light is first
+        heard, so that cadence is also how long a light can keep the wrong
+        command set.  Its own default is five minutes, which is a long time
+        to paint the wrong grid, so ask for the minute habluetooth allows as
+        its floor.
+
+        The cadence arguments are newer than the HA version hacs.json still
+        allows, so ask the signature rather than catching TypeError: the call
+        replays the adverts already seen, and an error from inside would then
+        leave a registration behind before the second call made another.
+        Without them an older HA keeps its own cadence, which is slower than
+        we would like but better than not scanning at all.
+        """
+
+        def _ignore(service_info, change) -> None:
+            """The passive registration does the work; this one only asks to scan."""
+
+        active = bluetooth.BluetoothScanningMode.ACTIVE
+        if not self._takes_scan_cadence():
+            LOGGER.debug(
+                "%s: this Home Assistant has no active scan cadence, using its own", self.name
+            )
+            return bluetooth.async_register_callback(self._hass, _ignore, matcher, active)
         return bluetooth.async_register_callback(
-            self._hass,
-            _advert_seen,
-            {"address": self._mac.upper(), "connectable": False},
-            bluetooth.BluetoothScanningMode.PASSIVE,
+            self._hass, _ignore, matcher, active,
+            scan_interval=ACTIVE_SCAN_INTERVAL, scan_duration=ACTIVE_SCAN_DURATION,
+        )
+
+    @staticmethod
+    def _takes_scan_cadence() -> bool:
+        """Whether async_register_callback accepts scan_interval and scan_duration."""
+        try:
+            parameters = inspect.signature(bluetooth.async_register_callback).parameters
+        except (TypeError, ValueError):  # not introspectable: assume the older call
+            return False
+        return "scan_interval" in parameters or any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
         )
 
     def refresh_command_type(self) -> None:
