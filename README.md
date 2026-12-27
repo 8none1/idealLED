@@ -18,7 +18,9 @@ There are two official apps, and they send the same commands.  The original **iD
 
 From 0.1.0 the integration picks the command set the way the app does: from a device type byte in the light's Bluetooth advert.  The byte is shown as the hardware version on the device page, for example `Advert type 0x10`.
 
-`IDL-` lights only send that byte in answer to an active scan, and Bluetooth proxies mostly scan passively.  So while the type of a light is unknown, the integration asks Home Assistant for active scans of it.  Once known, the type is kept on the device page and used again after a restart.
+`IDL-` lights only send that byte in answer to an active scan, and Bluetooth proxies mostly scan passively.  So while the type of a light is unknown, the integration asks Home Assistant for active scans of it, once a minute until the type arrives.  Once known, the type is kept on the device page and used again after a restart, and the asking stops.
+
+A proxy set to passive only cannot answer, so Home Assistant logs a warning naming that proxy and asking for it to be set to active or auto.  The warning comes once per proxy, and the lights work without it: it only means the type has to wait for the firmware string instead.
 
 | Advert type | Command set | Seen on |
 |---|---|---|

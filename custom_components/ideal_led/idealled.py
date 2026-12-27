@@ -20,6 +20,7 @@ from bleak_retry_connector import (
 from typing import Any, TypeVar, cast, Tuple
 from collections.abc import Callable
 import traceback
+import inspect
 import logging
 import re
 import colorsys
@@ -77,6 +78,13 @@ TYPE1_FRAME_COLOURS = 3
 # Writes used to be blind, so a device that never acks still gets everything,
 # just this much slower.
 ACK_TIMEOUT = 1.0
+# How often to scan a light actively while its device type is unknown, and for
+# how long: habluetooth's own floors (MIN_ACTIVE_SCAN_INTERVAL, and a window is
+# clamped to at least AUTO_WINDOW_MIN_DURATION).  Only one scanner runs the
+# window, the one that last heard the light, and it is skipped while that
+# scanner is connecting, so the cost to other devices on a proxy is small.
+ACTIVE_SCAN_INTERVAL = 60
+ACTIVE_SCAN_DURATION = 10
 
 NAME_ARRAY = list(NAME_PREFIXES)
 WRITE_CMD_CHARACTERISTIC_UUIDS = ["d44bc439-abfd-45a2-b575-925416129600"]
@@ -741,12 +749,7 @@ class IDEALLEDInstance(PaintMixin):
                 self._hass.loop.call_soon(_stop_active)
 
         if self.advert_device_type is None:
-            stop_active = bluetooth.async_register_callback(
-                self._hass,
-                lambda service_info, change: None,
-                matcher,
-                bluetooth.BluetoothScanningMode.ACTIVE,
-            )
+            stop_active = self._register_active_scan(matcher)
         stop_passive = bluetooth.async_register_callback(
             self._hass, _advert_seen, matcher, bluetooth.BluetoothScanningMode.PASSIVE
         )
@@ -757,6 +760,50 @@ class IDEALLEDInstance(PaintMixin):
             _stop_active()
 
         return _unsubscribe
+
+    def _register_active_scan(self, matcher: dict) -> Callable[[], None]:
+        """Ask Home Assistant to scan this light actively, and return the cancel callback.
+
+        Home Assistant runs one active window per request every
+        ACTIVE_SCAN_INTERVAL, counted from the moment the light is first
+        heard, so that cadence is also how long a light can keep the wrong
+        command set.  Its own default is five minutes, which is a long time
+        to paint the wrong grid, so ask for the minute habluetooth allows as
+        its floor.
+
+        The cadence arguments are newer than the HA version hacs.json still
+        allows, so ask the signature rather than catching TypeError: the call
+        replays the adverts already seen, and an error from inside would then
+        leave a registration behind before the second call made another.
+        Without them an older HA keeps its own cadence, which is slower than
+        we would like but better than not scanning at all.
+        """
+
+        def _ignore(service_info, change) -> None:
+            """The passive registration does the work; this one only asks to scan."""
+
+        active = bluetooth.BluetoothScanningMode.ACTIVE
+        if not self._takes_scan_cadence():
+            LOGGER.debug(
+                "%s: this Home Assistant has no active scan cadence, using its own", self.name
+            )
+            return bluetooth.async_register_callback(self._hass, _ignore, matcher, active)
+        return bluetooth.async_register_callback(
+            self._hass, _ignore, matcher, active,
+            scan_interval=ACTIVE_SCAN_INTERVAL, scan_duration=ACTIVE_SCAN_DURATION,
+        )
+
+    @staticmethod
+    def _takes_scan_cadence() -> bool:
+        """Whether async_register_callback accepts scan_interval and scan_duration."""
+        try:
+            parameters = inspect.signature(bluetooth.async_register_callback).parameters
+        except (TypeError, ValueError):  # not introspectable: assume the older call
+            return False
+        return "scan_interval" in parameters or any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
 
     def refresh_command_type(self) -> None:
         """Pick up the advert device type before a command's bytes are built.
