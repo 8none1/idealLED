@@ -281,14 +281,26 @@ There is a Home Assistant custom component to let you control these lights.
 
 ### Installation
 
-Add this repo to HACS as a custom repo. Click through:
+[![Open your Home Assistant instance and open this repository in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=8none1&repository=idealLED&category=integration)
 
-- HACS -> Integrations -> Top right menu -> Custom Repositories
+The button works on every version: it opens the Marketplace on Home Assistant 2026.11 and newer, and HACS on older versions.  Or add it by hand.
+
+**Home Assistant 2026.11 and newer** (HACS is now built in as the Marketplace):
+
+- Settings -> Marketplace -> Add from link (top right)
+- Paste the Github URL to this repo and click Add.  If it asks for a type, choose Integration.
+- Install it from the page that opens, then restart Home Assistant
+
+**Home Assistant 2026.10 and older**, with HACS installed:
+
+- HACS -> top right menu -> Custom Repositories
 - Paste the Github URL to this repo in to the Repository box
-- Choose category Integration
-- Click Add
-- The repo should show up in HACS as a new integration.  Click on it and choose `DOWNLOAD`.
+- Choose category Integration and click Add
+- Find iDeal LED in HACS, click on it and choose `DOWNLOAD`
 - Restart Home Assistant
+
+Then:
+
 - iDeal LED devices should start to appear in your Integrations page
 
 To install a beta, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
