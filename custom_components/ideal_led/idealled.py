@@ -55,6 +55,9 @@ from .const import (
 
 from .paint import PAINT_EFFECT
 from .paint_device import PaintMixin
+from .gallery import GALLERY_EFFECTS
+from .gallery_device import RESTARTING_COMMANDS, GalleryMixin
+from .strip_device import StripMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -288,7 +291,7 @@ def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
     return cast(WrapFuncType, _async_wrap_retry_bluetooth_connection_error)
 
 
-class IDEALLEDInstance(PaintMixin):
+class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
     def __init__(self, address, delay: int, fw_version: str, hass, settle: float = 3, gamma: float = 1.0, entry_id: str | None = None, command_set: str = COMMAND_SET_AUTO, paint_led_count: int = 0) -> None:
         # Config entry that owns the device; None for the config flow's instance
         self._entry_id = entry_id
@@ -356,6 +359,9 @@ class IDEALLEDInstance(PaintMixin):
         self._model = self._detect_model()
         # Pixel painting (paint_device.py)
         self._init_paint(paint_led_count)
+        # Moving effects (gallery_device.py)
+        self._init_gallery()
+        self._init_strip()
 
         LOGGER.debug(
             f"Model information for device {self.name} : ModelNo {self._model}. MAC: {self._mac}. Delay: {self._delay}"
@@ -536,6 +542,8 @@ class IDEALLEDInstance(PaintMixin):
     async def _write(self, data: bytearray):
         """Send command to device and read response."""
         await self._ensure_connected()
+        if bytes(data[1:]).startswith(RESTARTING_COMMANDS):
+            self._effect_restarted_at = monotonic_time_coarse()
         ciphered_data = _aes_ecb_encrypt(SECRET_ENCRYPTION_KEY, data)
         await self._write_while_connected(ciphered_data)
 
@@ -983,6 +991,8 @@ class IDEALLEDInstance(PaintMixin):
         # "Picture" shows the painted picture again; listed once there is one
         if self.supports_paint and (self._paint_pixels or self.picture_showing):
             effects.append(PAINT_EFFECT)
+        if self.supports_gallery:
+            effects += GALLERY_EFFECTS
         return effects
 
     @property
@@ -1038,6 +1048,7 @@ class IDEALLEDInstance(PaintMixin):
         # brightness-only turn_on repaints a light changed outside HA (#57).
         brightness = max(0, min(255, brightness))
         self._brightness = brightness
+        self.gallery_brightness_changed(brightness)
         if self._command_type == "TYPE1":
             # TYPE1 brightness is its own LIGHT command, for colours and
             # effects alike, so there's no need to resend COLO or EFF.
@@ -1209,7 +1220,7 @@ class IDEALLEDInstance(PaintMixin):
         packet[6] = 0
         packet[7] = 100
         packet[8] = max(0, min(100, self._effect_speed))
-        packet[9] = len(EFFECT_PALETTE_TYPE2)
+        packet[9] = len((self.effect_colours or EFFECT_PALETTE_TYPE2))
         packet[10] = pct
         LOGGER.debug(
             "%s: MULT effect %s, speed %s, brightness %s%%: %s",
@@ -1232,7 +1243,7 @@ class IDEALLEDInstance(PaintMixin):
         index byte counts too), no padding and no waiting for acks (#62).
         """
         data = bytearray()
-        for colour in EFFECT_PALETTE_TYPE2:
+        for colour in (self.effect_colours or EFFECT_PALETTE_TYPE2):
             data += bytes(int(c * pct / 100) for c in colour)
         reported_mtu = getattr(self._client, "mtu_size", None)
         mtu = reported_mtu or 23
@@ -1449,6 +1460,7 @@ class IDEALLEDInstance(PaintMixin):
                 )
 
             self._client = client
+            self._effect_restarted_at = monotonic_time_coarse()
             self._reset_disconnect_timer()
             # The device has definitely advertised by now, so pick up its type
             # if it wasn't known at startup

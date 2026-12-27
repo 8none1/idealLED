@@ -89,6 +89,7 @@ class IDEALLEDSpeedSlider(RestoreNumber):
         LOGGER.debug(f"Setting effect speed to {int(value)}")
         async with self._instance.command_lock:
             await self._instance.set_effect_speed(int(value))
+        self._instance.gallery_speed_changed()
         self.async_write_ha_state()
 
     @callback

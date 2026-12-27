@@ -126,25 +126,25 @@ async def _async_register_card_once(hass: HomeAssistant, data: _PaintData) -> No
         return
     data.card_registered = True
     try:
-        await _async_register_card(hass)
+        await async_register_card(hass, CARD_FILE, CARD_URL)
     except Exception:  # noqa: BLE001 - the lights must work without the card
         _LOGGER.exception("Could not register the paint card")
 
 
-async def _async_register_card(hass: HomeAssistant) -> None:
+async def async_register_card(hass: HomeAssistant, file: Path, url: str) -> None:
     """Serve the card and load it on every dashboard (no manual resource needed)."""
-    content = await hass.async_add_executor_job(CARD_FILE.read_bytes)
+    content = await hass.async_add_executor_job(file.read_bytes)
     version = hashlib.sha1(content, usedforsecurity=False).hexdigest()[:10]
     try:
         from homeassistant.components.http import StaticPathConfig
     except ImportError:  # Home Assistant before 2024.7
-        hass.http.register_static_path(CARD_URL, str(CARD_FILE), cache_headers=False)
+        hass.http.register_static_path(url, str(file), cache_headers=False)
     else:
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(CARD_URL, str(CARD_FILE), False)]
+            [StaticPathConfig(url, str(file), False)]
         )
     # The query string changes with the file, so browsers fetch a new version.
-    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    add_extra_js_url(hass, f"{url}?v={version}")
 
 
 @callback
@@ -180,7 +180,7 @@ def async_forget_device(hass: HomeAssistant, address: str) -> None:
 ERR_NOT_READY = "not_ready"
 
 
-def _device_for_entity(hass: HomeAssistant, entity_id: str) -> IDEALLEDInstance | None:
+def device_for_entity(hass: HomeAssistant, entity_id: str) -> IDEALLEDInstance | None:
     """The light behind entity_id: only the main light entity counts.
 
     Not the speed slider or the second colour light, so the permission check
@@ -199,7 +199,7 @@ def _device_for_entity(hass: HomeAssistant, entity_id: str) -> IDEALLEDInstance 
 
 
 @callback
-def _send_lookup_error(
+def send_lookup_error(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Explain why entity_id has no device: not ours, or set up later."""
@@ -218,7 +218,7 @@ def _send_lookup_error(
 
 
 @callback
-def _allowed(
+def allowed(
     connection: websocket_api.ActiveConnection, msg: dict[str, Any], policy: str
 ) -> bool:
     """Apply the user's entity permissions, as HA's own services do.
@@ -270,12 +270,12 @@ def ws_paint_subscribe(
     The subscription follows the light's address, so it keeps working when
     the config entry is reloaded and a new device object takes over.
     """
-    if not _allowed(connection, msg, POLICY_READ):
+    if not allowed(connection, msg, POLICY_READ):
         return
-    device = _device_for_entity(hass, msg["entity_id"])
+    device = device_for_entity(hass, msg["entity_id"])
     data: _PaintData | None = hass.data.get(DATA_PAINT)
     if device is None or data is None:
-        _send_lookup_error(hass, connection, msg)
+        send_lookup_error(hass, connection, msg)
         return
 
     @callback
@@ -316,11 +316,11 @@ async def ws_paint_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Apply changes from the card and send them to the light."""
-    if not _allowed(connection, msg, POLICY_CONTROL):
+    if not allowed(connection, msg, POLICY_CONTROL):
         return
-    device = _device_for_entity(hass, msg["entity_id"])
+    device = device_for_entity(hass, msg["entity_id"])
     if device is None:
-        _send_lookup_error(hass, connection, msg)
+        send_lookup_error(hass, connection, msg)
         return
     if not device.supports_paint:
         connection.send_error(

@@ -153,6 +153,69 @@ On a curtain with several strands, every strand shows the same picture, so the c
 
 If the card shows the wrong number of LEDs on a strip, set **Pixel painting: number of LEDs** in the options.  If the light itself thinks it has more LEDs than it does (issue #57), set the right number in the app's lamp settings first.
 
+## The gallery and the night light
+
+The 20 x 20 lights, the curtain (advert type `0x0e`) and the tree (`0x0d`), can show moving pictures.  The light gets two more effects in its effect list, **Gallery** and **Night light**, and there is a card for choosing what they play.
+
+Lights that are not 20 x 20 get none of this, and nothing to set up.
+
+**Adding the card**
+
+1. Open a dashboard, click the pencil (top right) to edit it, then click **Add card**.
+2. Pick the **By card** tab and search for **iDeal LED gallery**.
+3. Click the card.  It comes set up for one of your 20 x 20 lights; change `entity` if you have more than one.
+4. Click **Save**.
+
+Nothing else to install: the integration serves the card itself, and only once you own a light that can use it.  If the card isn't in the list, refresh the browser page (Ctrl+F5, or Cmd+Shift+R on a Mac).  On a YAML dashboard, add it by hand:
+
+```yaml
+type: custom:ideal-led-gallery-card
+entity: light.my_curtain
+```
+
+**Using the card**
+
+Across the top are five tabs, and each one is a different source of effects:
+
+| Tab | What is in it |
+|---|---|
+| Gallery | The app's own 57 built-in animations.  A tree is offered the ones that read on a cone: no faces, hearts or figures |
+| Patterns | 15 patterns drawn by the integration, each in any of 19 colour palettes |
+| Own | GIFs you have added yourself, and the effects drawn for you |
+| Night | A handful of slow, warm effects, with their own brightness that the light remembers separately |
+| Presets | Shows you have saved, to play again from the card or from an automation |
+
+Click effects to choose them, in the order you want them.  **Time per effect** sets how long each one shows, from 15 seconds to 30 minutes, or type your own in minutes.  **Auto** hands the whole list to the light, which then switches between them on its own, without Home Assistant and without Bluetooth; that works for the built-in animations only.  Then press **▶ Show**.
+
+**Stop** keeps the effect showing but stops switching.  **Clear** empties the choice, and **Save preset** names it so you can play it again later.
+
+**Adding your own GIF**
+
+On the **Own** tab, type a name, click **Add GIF** and pick a file of up to 2.5 MB.  The middle square of the GIF is taken, shrunk to 20 x 20 and cut down to at most 20 frames, so pick something with large, bold shapes: detail disappears at this size.  The light keeps one of these at a time, and sending one takes around 25 seconds through a Bluetooth proxy.  The light goes on showing the last picture until it has arrived.
+
+**Speed**
+
+The effect speed slider sets the pace of patterns, drawn effects and GIFs: 50 is as drawn, and every 25 more doubles the speed.  The night effects keep their own slow pace whatever the slider says.
+
+**Thumbnails of the built-in animations**
+
+The pictures of the app's 57 animations belong to the app's maker, so they are not included here.  Without them the Gallery tab shows numbers instead of pictures.  To have the pictures, put your own `<id>.webp` files in `<config>/ideal_led_gallery/builtin/`.
+
+**Actions, for automations**
+
+- `ideal_led.play_gallery`: a `preset` by name, or `items` such as `["50", "my:spiral.ice"]` with an `interval` in seconds.  With neither, the last show carries on.
+- `ideal_led.stop_gallery`: stop switching, keep showing one effect.
+
+**If there is no gallery**
+
+The gallery needs Pillow, the Python imaging library, which Home Assistant ships as standard.  On the rare setup without it, the gallery switches itself off with one warning in the log and every light carries on working as before.
+
+## Strip effects in your own colours
+
+`ideal_led.play_strip` runs one of the multicolour effects in colours you choose, on one strip or on up to four joined into a single long strip.
+
+The controllers remember being joined, even without power, and the official app sees them joined too.  The integration parts a strip again when you paint it or give it an effect of its own.  Joining several strips needs each one's LED count: if a strip does not report its own, set **Pixel painting: number of LEDs** in its options first, because a guessed count would be written into the controller and would leave the strip wrong in the app as well.
+
 ## Testing a development branch
 
 Fixes are sometimes tested on a branch before a release.  HACS only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
@@ -202,7 +265,7 @@ What this changes for lights that already work:
 
 - Asking the light for its current state
 - On-chip timer functionality
-- The app's saved DIY animations (moving pictures made of several frames) and its "collections"
+- The app's "collections" of strip pictures
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 
