@@ -6,7 +6,7 @@ from homeassistant.const import CONF_MAC, EVENT_HOMEASSISTANT_STOP
 
 from homeassistant.helpers import config_validation as cv
 
-from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, CONF_PAINT_LED_COUNT
+from .const import DOMAIN, CONF_DELAY, CONF_SETTLE, DEFAULT_SETTLE, CONF_GAMMA, DEFAULT_GAMMA, CONF_COMMAND_SET, COMMAND_SET_AUTO, CONF_PAINT_LED_COUNT, CONF_DETECT_POWER, DEFAULT_DETECT_POWER
 from .idealled import IDEALLEDInstance
 from . import paint_api
 import logging
@@ -67,6 +67,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(instance.async_track_adverts())
     except Exception:  # noqa: BLE001 - the lights must work without this
         LOGGER.exception("Could not follow the adverts of %s", instance.name)
+
+    if entry.options.get(CONF_DETECT_POWER, DEFAULT_DETECT_POWER):
+        entry.async_on_unload(instance.async_track_presence())
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

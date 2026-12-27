@@ -307,7 +307,8 @@ class PaintMixin:
 
     async def _paint_send(self, effective: Mapping[int, Colour | None], *, full: bool) -> None:
         """Bring the light to the stored picture.  Caller holds command_lock."""
-        if not self._is_on:
+        if not self._is_on or self.state_source != "command":
+            # Restored or worked out: the light may be off
             await self.turn_on()
         if self._command_type == "TYPE1":
             await self._paint_send_type1()
