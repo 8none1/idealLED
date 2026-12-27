@@ -14,6 +14,9 @@ CONF_COMMAND_SET = "command_set"
 # Pixel painting: LED count of a TYPE2 light, 0 = from the advert (or 100)
 CONF_PAINT_LED_COUNT = "paint_led_count"
 COMMAND_SET_AUTO = "auto"
+# Work out a power cut from the light's silence, see check_presence
+CONF_DETECT_POWER = "detect_power"
+DEFAULT_DETECT_POWER = True
 # TYPE2_LEGACY: the TYPE2 packets as sent up to 0.0.13.2 (5-bit colours, no
 # colour list framing or acks).  Kept as a way back in case the app-accurate
 # TYPE2 in 0.0.14 misbehaves on a device we haven't seen.

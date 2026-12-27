@@ -177,9 +177,26 @@ python3 -m venv venv
 
 `requirements-test.txt` says what each package is for.  `pytest-homeassistant-custom-component` brings pytest and a pinned Home Assistant with it, so it decides which HA version the tests run against.  `tests/test_paint.py` also runs on its own against the pure modules (`paint.py`, `pattern.py`) when Home Assistant is not installed.
 
+## What is known about the state
+
+The lights have no "are you on?" command, and their adverts are the same on and off.  The `state_source` attribute of the light tells how the state shown is known:
+
+- `command`: Home Assistant sent it.
+- `power`: the light was silent for over 2 minutes and is heard again.  These lights turn on when they get power, so it is shown as on.
+- `restored`: it was on before Home Assistant restarted.
+
+What this changes for lights that already work:
+
+- **A light switched off at the wall becomes `unknown`** after 2 minutes, not `off`, and `on` when the power is back.  A condition such as `is_state('light.tree', 'off')` does not match `unknown`, so use `not is_state('light.tree', 'on')` where that matters.  Automations that trigger on the light turning on also run when the power comes back; check `state_source` to tell the two apart.
+- **To turn this off**, clear **Work out power cuts from the light's silence** in the light's options.  Do that for a light that is often out of Bluetooth range: being out of range looks the same as having no power.
+- Silence only counts while the adapter or proxy that last heard the light is working, that is, it still hears other devices.  So a restarting proxy changes nothing, but a power cut is also missed when the proxy loses power with the light, or when it hears no other Bluetooth device.
+- **TYPE1 lights are `assumed_state`**, because they answer nothing to on and off.  Dashboards show separate on and off buttons for them instead of a switch.
+- **On and off can fail with an error.**  A TYPE2 light that confirms these commands gets them up to 3 times; without a confirmation the action fails and the state is `unknown`.  Lights that never confirm work as before.
+- **After a restart of Home Assistant** a light that was on is shown as on, with its brightness, colours and effect, and the effect speed is kept.  Nothing is sent to the light.
+
 ## Not supported
 
-- Discovery of current light state
+- Asking the light for its current state
 - On-chip timer functionality
 - The app's saved DIY animations (moving pictures made of several frames) and its "collections"
 

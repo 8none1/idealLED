@@ -41,11 +41,13 @@
           "settle": "Settle time after connecting, in seconds (raise this if the light turns itself back on after an off)",
           "gamma": "Colour gamma correction, 1 to 3 (1 = off; try 2.2 if mixed colours such as purple look wrong)",
           "command_set": "Command set (leave on Auto unless asked to change it in a GitHub issue)",
-          "paint_led_count": "Pixel painting: number of LEDs (0 = automatic)"
+          "paint_led_count": "Pixel painting: number of LEDs (0 = automatic)",
+          "detect_power": "Work out power cuts from the light's silence"
         },
         "data_description": {
           "command_set": "Testing only. Forces a command set instead of picking one from the advert and firmware string. The wrong set stops colour, brightness and effects working. TYPE2 (old packets) is TYPE2 as sent up to 0.0.13.2, for a TYPE2 light that worked before 0.1.0 and does not now. Set back to Auto when you are done.",
-          "paint_led_count": "Strips, garlands and curtains only (trees and matrix lights have a fixed grid). Leave on 0 to use the count the light reports, or 100 if it reports none. Set it if the paint card shows more or fewer LEDs than the light has."
+          "paint_led_count": "Strips, garlands and curtains only (trees and matrix lights have a fixed grid). Leave on 0 to use the count the light reports, or 100 if it reports none. Set it if the paint card shows more or fewer LEDs than the light has.",
+          "detect_power": "A light that is not heard for 2 minutes becomes unknown, and on when it is heard again, because these lights turn on when they get power. Turn this off if the light is often out of Bluetooth range, or if automations must not see such changes."
         }
       }
     }

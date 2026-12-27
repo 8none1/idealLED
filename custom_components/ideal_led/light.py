@@ -2,7 +2,7 @@ import logging
 from typing import Any, Optional, Tuple
 
 from .idealled import IDEALLEDInstance
-from .const import DOMAIN
+from .const import DOMAIN, STYLES_TYPE2
 from .vol_compat import vol
 
 from homeassistant.const import CONF_MAC
@@ -41,6 +41,7 @@ else:
 from homeassistant.util.color import match_max_scale
 from homeassistant.helpers import device_registry
 from homeassistant.helpers import entity_platform
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -198,7 +199,7 @@ async def _async_set_paint_pattern(entity: LightEntity, call: ServiceCall) -> No
         raise HomeAssistantError(f"Painting the pattern on {entity.entity_id} failed")
 
 
-class IDEALLEDLight(LightEntity):
+class IDEALLEDLight(LightEntity, RestoreEntity):
     def __init__(
         self, idealledinstance: IDEALLEDInstance, name: str, entry_id: str
     ) -> None:
@@ -234,6 +235,15 @@ class IDEALLEDLight(LightEntity):
     @property
     def is_on(self) -> Optional[bool]:
         return self._instance.is_on
+
+    @property
+    def assumed_state(self) -> bool:
+        return self._instance.assumed_state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # "command", "power" (lit up when power came back), "restored" or None
+        return {"state_source": self._instance.state_source}
 
     @property
     def effect_list(self):
@@ -307,7 +317,9 @@ class IDEALLEDLight(LightEntity):
         # Serialised with pixel painting (paint_device.py), which takes the same lock
         async with self._instance.command_lock:
             LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
-            if not self.is_on:
+            # Unless HA turned it on itself, the light may be off.  A plain
+            # turn_on always sends, as HA may be wrong even then.
+            if not self.is_on or not kwargs or self._instance.state_source != "command":
                 await self._instance.turn_on()
                 
             if ATTR_BRIGHTNESS in kwargs and len(kwargs) == 1:
@@ -353,13 +365,38 @@ class IDEALLEDLight(LightEntity):
     async def async_added_to_hass(self) -> None:
         # Refresh when the second colour light changes the effect state
         self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+        await self._async_restore()
+
+    async def _async_restore(self) -> None:
+        """A restart of Home Assistant does not touch the light: it is on if it was.
+
+        state_source tells this apart from a command, so an automation can still
+        turn off what lit up by itself after a power cut.
+        """
+        instance = self._instance
+        last = await self.async_get_last_state()
+        if last is None or last.state != "on" or instance.state_source is not None:
+            return
+        instance._set_state(True, "restored")
+        if last.attributes.get(ATTR_BRIGHTNESS):
+            instance._brightness = last.attributes[ATTR_BRIGHTNESS]
+        if last.attributes.get(ATTR_HS_COLOR):
+            instance._hs_color = tuple(last.attributes[ATTR_HS_COLOR])
+        effect = last.attributes.get(ATTR_EFFECT)
+        if instance.supports_styles and effect in STYLES_TYPE2:
+            instance._effect = effect
+        elif effect in instance._effect_ids() or effect == paint.PAINT_EFFECT:
+            instance._effect = effect
+            instance._color_mode = ColorMode.BRIGHTNESS
+            # Whether the light still shows the stored picture is not known
+            instance._paint_mark_stale()
 
     async def update_ha_state(self) -> None:
         await self._instance.update()
         self.async_write_ha_state()
 
 
-class IDEALLEDSecondColourLight(LightEntity):
+class IDEALLEDSecondColourLight(LightEntity, RestoreEntity):
     """Colour 2 of the TYPE2 two-colour styles ("Style 01" to "Style 10").
 
     The app gives every style two colours.  The main light's colour is colour
@@ -382,6 +419,18 @@ class IDEALLEDSecondColourLight(LightEntity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+        last = await self.async_get_last_extra_data()
+        if last is not None:
+            data = last.as_dict()
+            self._instance._second_hs_color = tuple(data["hs_color"])
+            self._instance._second_on = data["on"]
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        # The state does not have these while no style shows or the light is off
+        return RestoredExtraData(
+            {"hs_color": self._instance.second_hs_color, "on": self._instance.second_is_on}
+        )
 
     @property
     def device_info(self) -> DeviceInfo:
