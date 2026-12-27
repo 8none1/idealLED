@@ -443,6 +443,7 @@ logger:
 
 ## Thanks
 
+- [dmitrkov](https://github.com/dmitrkov) (Dmitro Koval'), who did an outstanding job on the gallery: reverse engineering the animation protocol, building the gallery card, working out the state these lights never report, teaching the integration to ask for active scans, adding strip effects in your own colours, and writing the tests for the lot.  The gallery and the night light are their work almost entirely.
 - [iceludek](https://github.com/iceludek) (Wojciech Górecki), whose paint card for [LEDnetWF BLE](https://github.com/8none1/lednetwf_ble/pull/173) is the basis of the pixel painting card here.
 - Everyone who has sent logs, captures and test results in the issues.
 
