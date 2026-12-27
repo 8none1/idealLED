@@ -21,6 +21,7 @@ from typing import Any, TypeVar, cast, Tuple
 from collections.abc import Callable
 import traceback
 import logging
+import re
 import colorsys
 from homeassistant.helpers import device_registry as dr
 from .const import (
@@ -320,7 +321,8 @@ class IDEALLEDInstance(PaintMixin):
         # The advert device type picks the command type when it is known,
         # like the app does (see _detect_model and refresh_advert)
         self._advert: dict | None = None
-        self._read_advert()
+        if not self._read_advert():
+            self._recall_advert()
         self._model = self._detect_model()
         # Pixel painting (paint_device.py)
         self._init_paint(paint_led_count)
@@ -662,6 +664,18 @@ class IDEALLEDInstance(PaintMixin):
         self._advert = advert
         return self.advert_device_type is not None and self.advert_device_type != previous
 
+    def _recall_advert(self) -> None:
+        """Take the device type from the device page, where the last advert left it.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively: after a restart the type may
+        not be heard for a long time.
+        """
+        device = self._registry_device(dr.async_get(self._hass))
+        match = re.fullmatch(r"Advert type 0x([0-9a-f]{2})", (device and device.hw_version) or "")
+        if match:
+            self._advert = parse_advert({}) | {"device_type": int(match[1], 16)}
+
     def refresh_advert(self) -> None:
         """Read the last advert HA saw for this device and act on a new device type.
 
@@ -704,17 +718,45 @@ class IDEALLEDInstance(PaintMixin):
 
         Registering replays the adverts Home Assistant has already seen, so a
         light in the cache is picked up at once.
+
+        IDL- lights send their type only in answer to an active scan, and
+        Bluetooth proxies mostly scan passively, so while the type is unknown
+        ask Home Assistant for active scans too.
         """
+        matcher = {"address": self._mac.upper(), "connectable": False}
+        stop_active: Callable[[], None] | None = None
+
+        @hass_callback
+        def _stop_active() -> None:
+            nonlocal stop_active
+            if stop_active is not None:
+                stop_active()
+                stop_active = None
+
         @hass_callback
         def _advert_seen(service_info, change) -> None:
             self.refresh_advert()
+            if stop_active is not None and self.advert_device_type is not None:
+                # Not from inside Home Assistant's loop over its callbacks
+                self._hass.loop.call_soon(_stop_active)
 
-        return bluetooth.async_register_callback(
-            self._hass,
-            _advert_seen,
-            {"address": self._mac.upper(), "connectable": False},
-            bluetooth.BluetoothScanningMode.PASSIVE,
+        if self.advert_device_type is None:
+            stop_active = bluetooth.async_register_callback(
+                self._hass,
+                lambda service_info, change: None,
+                matcher,
+                bluetooth.BluetoothScanningMode.ACTIVE,
+            )
+        stop_passive = bluetooth.async_register_callback(
+            self._hass, _advert_seen, matcher, bluetooth.BluetoothScanningMode.PASSIVE
         )
+
+        @hass_callback
+        def _unsubscribe() -> None:
+            stop_passive()
+            _stop_active()
+
+        return _unsubscribe
 
     def refresh_command_type(self) -> None:
         """Pick up the advert device type before a command's bytes are built.
