@@ -421,9 +421,12 @@ class IDEALLEDSecondColourLight(LightEntity, RestoreEntity):
         self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
         last = await self.async_get_last_extra_data()
         if last is not None:
-            data = last.as_dict()
-            self._instance._second_hs_color = tuple(data["hs_color"])
-            self._instance._second_on = data["on"]
+            # Stored by an older version, or damaged: the light still loads
+            data = last.as_dict() or {}
+            colour = data.get("hs_color")
+            if isinstance(colour, (list, tuple)) and len(colour) == 2:
+                self._instance._second_hs_color = tuple(colour)
+            self._instance._second_on = bool(data.get("on"))
 
     @property
     def extra_restore_state_data(self) -> RestoredExtraData:

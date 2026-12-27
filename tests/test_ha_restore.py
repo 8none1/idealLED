@@ -102,6 +102,27 @@ async def test_colour_is_kept_when_only_the_brightness_changes(hass):
         _stop(patches)
 
 
+@pytest.mark.parametrize("damaged", [
+    {},                                  # written by a version that saved nothing
+    {"on": True},                        # half of it
+    {"hs_color": None, "on": True},      # the wrong type
+    {"hs_color": [240], "on": True},     # the wrong length
+    {"hs_color": "240,100", "on": True},
+])
+async def test_damaged_second_colour_storage_still_loads_the_light(hass, damaged):
+    """A store from another version must not cost somebody their lights."""
+    _before(hass, "on", second=damaged, brightness=200, effect="Style 03")
+    fake = FakeLight()
+    _entry, instance, patches = await _setup(hass, TYPE2_ADVERT, fake)
+    try:
+        assert hass.states.get(LIGHT).state == "on"
+        assert hass.states.get(SECOND) is not None
+        assert instance.second_hs_color == (0, 0)  # the default, not what was stored
+        assert fake.writes == []
+    finally:
+        _stop(patches)
+
+
 @pytest.mark.parametrize("second_on", [True, False])
 async def test_a_style_keeps_both_colours(hass, second_on):
     _before(
