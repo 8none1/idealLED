@@ -57,14 +57,15 @@ async def test_others_start_off_as_before(hass, before):
         _stop(patches)
 
 
-async def test_a_command_counts_after_a_restart(hass):
-    """An automation turns off what was not commanded: not a light that got a picture."""
+@pytest.mark.parametrize(("service", "data"), [
+    ("play_strip", {"effect": "Effect 09"}), ("set_paint_pattern", {"pattern": "#FF0000*5"}),
+])
+async def test_a_command_counts_after_a_restart(hass, service, data):
+    """An automation turns off what was not commanded: not a light that got a theme or a picture."""
     _before(hass, "on", brightness=120, effect="Effect 09")
     _entry, _instance, patches = await _setup(hass, TYPE2_ADVERT, FakeLight())
     try:
-        await hass.services.async_call(
-            "ideal_led", "set_paint_pattern", {"entity_id": LIGHT, "pattern": "#FF0000*5"}, blocking=True
-        )
+        await hass.services.async_call("ideal_led", service, {"entity_id": LIGHT, **data}, blocking=True)
         assert hass.states.get(LIGHT).attributes["state_source"] == "command"
     finally:
         _stop(patches)

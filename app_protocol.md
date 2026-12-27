@@ -310,4 +310,20 @@ Data: G, R, B per LED, column by column (`index = column * rows + row`, row 0 at
 
 Live drawing (the editor; code only, not used by the integration): `06 'SMVEW' 01` enters drawing (and seems to blank the panel), then one encrypted 16 byte block per cell **on 960b**: `05 row col G R B`, no ack. `SMVEW 00` leaves without saving, `SMVEW 02` then `MODE n` saves.
 
-Animations (`MANY` / `MANCP`, several pictures) are not used by the integration.
+### 10.3 TYPE1 gallery (ledlight `GalleryActivity`, `PlayMoreAnimActivity`, `AnimAgreement`, `DiyAnimAgreement`)
+
+Checked on a 0x0e curtain, by eye; the tree (0x0d) takes the same commands.
+
+- One built-in animation: `05 'ANIM' id`, no answer.  Ids 1-57 by the place i in the app's gallery (from 0): i + 30 for the first 28, i - 27 for the next 29.  From the 58th on the app's own screens disagree about the ids.
+- A playlist the light runs by itself, also without a connection: `05 'PLAY' n` -> `PLAYOK`, the n ids in frames on 960a -> `PLAREOK`, `05 'PLACP'` -> `PLACPOK`.
+- An own animation: `08 'MANY' pictures step len_hi len_lo` -> `MANYOK`, the pictures (as in 10.2) in frames on 960a, each acked `REOK`, `05 'MANCP'` -> `MANCPOK`.  step 1-10 is the time per picture in 0.1 s.  The app allows 23 pictures.  The light keeps one such animation, also without power.
+
+An effect starts to run 1.5-2 s after it is asked for, and the last one starts again after a connection and after `LEDON`.  An upload running at that moment is acked but stored mixed with the frames of that effect, so wait 3 s first.
+
+IDL- lights send the manufacturer data (the device type) only in the scan response: a passive scan never sees it.
+
+### 10.4 TYPE2: several strips as one (smartlights `BleProtocol.sendCNTSort`)
+
+`0E 'CT' mode count index num(2) leds1(2) leds2(2) leds3(2) leds4(2)`, big-endian; mode 0 joins the strips in the order of index (from 0), 1 parts them.  num is this strip's LED count.  The effects then run along the whole chain.  A picture (10.1) sent to joined strips lit only one of two, so part them first.
+
+What the multicolour effects do (`MULT` id, seen on strips for 1-7 and 9): 1 sparkle, 2 fill from the start, 3 fill from the middle, 4 a few dots, 5 a long bar, 6 stacking, 7 running segments with tails, 9 a running gradient; from the code: 8 soft segments, 0 solid running segments.

@@ -177,6 +177,15 @@ python3 -m venv venv
 
 `requirements-test.txt` says what each package is for.  `pytest-homeassistant-custom-component` brings pytest and a pinned Home Assistant with it, so it decides which HA version the tests run against.  `tests/test_paint.py` also runs on its own against the pure modules (`paint.py`, `pattern.py`) when Home Assistant is not installed.
 
+## Gallery, night light and strip effects
+
+- **Gallery** for the 20 x 20 curtain (advert type `0x0e`) and tree (`0x0d`): the light gets the effects `Gallery` and `Night light`, and there is a card, `type: custom:ideal-led-gallery-card` with `entity: light.my_curtain`. It plays the app's built-in animations, 15 patterns in 19 palettes, drawn effects and your own GIFs, one after another, and saves presets.
+- **Actions**: `ideal_led.play_gallery` (`preset`, or `items` such as `["50", "my:spiral.ice"]` and `interval`), `ideal_led.stop_gallery`, and `ideal_led.play_strip`: a multicolour effect in chosen colours, on one strip or on several running as one.
+- **Speed**: the effect speed slider also sets the pace of patterns, drawn effects and GIFs (50 is as drawn, 25 more is twice as fast).
+- **Strips running as one**: the controllers store the order and the LED counts, also without power, and the app sees them too. The integration parts a strip again when you paint it or give it an effect of its own. If a strip does not report its LED count, set **Pixel painting: number of LEDs** in its options first.
+- The gallery needs Pillow, which Home Assistant includes. Without it the lights work, but have no gallery.
+- The thumbnails of the built-in animations are not included (they are the app maker's). Without `<config>/ideal_led_gallery/builtin/<id>.webp` the card shows numbers.
+
 ## What is known about the state
 
 The lights have no "are you on?" command, and their adverts are the same on and off.  The `state_source` attribute of the light tells how the state shown is known:
@@ -198,7 +207,7 @@ What this changes for lights that already work:
 
 - Asking the light for its current state
 - On-chip timer functionality
-- The app's saved DIY animations (moving pictures made of several frames) and its "collections"
+- The app's "collections" of strip pictures
 
 The lights can't report their state, so Home Assistant only knows what it last sent.  To make up for this, every `light.turn_on` sends its colour, effect or brightness to the light, even when Home Assistant thinks it is already set.  If the light was changed in the app, with the controller's buttons, or by the controller switching to its microphone (music) mode, an automation that calls `light.turn_on` with the usual settings puts it back.
 

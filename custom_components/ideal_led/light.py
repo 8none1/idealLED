@@ -45,7 +45,7 @@ from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from . import paint, pattern
+from . import gallery, gallery_api, paint, pattern
 
 LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({vol.Required(CONF_MAC): cv.string})
@@ -83,6 +83,7 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
     platform.async_register_entity_service(
         SERVICE_SET_PAINT_PATTERN, SET_PAINT_PATTERN_FIELDS, _async_set_paint_pattern
     )
+    gallery_api.async_register_actions(platform)
 
 
 SERVICE_PAINT_LEDS = "paint_leds"
@@ -243,7 +244,15 @@ class IDEALLEDLight(LightEntity, RestoreEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         # "command", "power" (lit up when power came back), "restored" or None
-        return {"state_source": self._instance.state_source}
+        attributes = {"state_source": self._instance.state_source}
+        if self._instance.supports_gallery:
+            show = self._instance.gallery_show
+            attributes |= {
+                "gallery_active": self._instance.gallery_active,
+                "gallery_item": self._instance.gallery_item,
+                "gallery_preset": show.preset if show else None,
+            }
+        return attributes
 
     @property
     def effect_list(self):
@@ -314,6 +323,12 @@ class IDEALLEDLight(LightEntity, RestoreEntity):
         return False
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        if await self._async_turn_on_gallery(kwargs):
+            self.async_write_ha_state()
+            return
+        if ATTR_EFFECT in kwargs or ATTR_HS_COLOR in kwargs:
+            self._instance.gallery_stop()
+            self._instance.effect_colours = None
         # Serialised with pixel painting (paint_device.py), which takes the same lock
         async with self._instance.command_lock:
             LOGGER.info("Turn on called.  kwargs: "+str(kwargs))
@@ -347,11 +362,39 @@ class IDEALLEDLight(LightEntity, RestoreEntity):
                 self._effect = kwargs[ATTR_EFFECT]
                 bri = kwargs[ATTR_BRIGHTNESS] if ATTR_BRIGHTNESS in kwargs else self._instance._brightness
                 await self._instance.set_effect(kwargs[ATTR_EFFECT], bri)
+        self._instance.gallery_continue()
         self.async_write_ha_state()
 
+    async def _async_turn_on_gallery(self, kwargs: dict[str, Any]) -> bool:
+        """The gallery and night light effects, and a plain turn_on that continues one."""
+        instance = self._instance
+        mode = kwargs.get(ATTR_EFFECT)
+        if not kwargs and instance.gallery_mode:
+            await instance.gallery_load(instance.gallery_show)
+            try:
+                gallery.check_show(instance.gallery_show, instance.own_effects)
+            except gallery.GalleryError as err:
+                # An own effect was deleted: still turn the light on
+                LOGGER.info("%s: %s", self.entity_id, err)
+                instance.gallery_stop()
+                return False
+            mode = instance.gallery_mode
+        if mode not in gallery.GALLERY_EFFECTS:
+            return False
+        try:
+            await instance.gallery_play(
+                mode, brightness=kwargs.get(ATTR_BRIGHTNESS), force_on=not kwargs
+            )
+        except gallery.GalleryError as err:
+            raise HomeAssistantError(str(err)) from err
+        return True
+
     async def async_turn_off(self, **kwargs: Any) -> None:
+        # Before taking the lock: ends an upload in progress
+        self._instance.gallery_halt()
         async with self._instance.command_lock:
             await self._instance.turn_off()
+        self._instance.gallery_state_changed()
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
@@ -365,7 +408,15 @@ class IDEALLEDLight(LightEntity, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         # Refresh when the second colour light changes the effect state
         self.async_on_remove(self._instance.register_callback(self.async_write_ha_state))
+        extra = await self.async_get_last_extra_data()
+        if extra is not None and extra.as_dict().get("joined"):
+            self._instance._joined = True
         await self._async_restore()
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        # The controller keeps being part of a longer strip (strip_device.py)
+        return RestoredExtraData({"joined": self._instance._joined})
 
     async def _async_restore(self) -> None:
         """A restart of Home Assistant does not touch the light: it is on if it was.
