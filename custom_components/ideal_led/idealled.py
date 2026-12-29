@@ -345,7 +345,12 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
         # Command set forced in the options form (#62), or None for "auto".
         # _auto_command_type is what detection picked, kept for logs,
         # diagnostics and the advert check.
-        self._forced_command_type = command_set if command_set in COMMAND_BYTES else None
+        # The option is stored lower case, because Home Assistant only
+        # translates a selector option whose key matches [a-z0-9-_]+.
+        # The command sets keep their upper case names, and an entry
+        # saved before 0.2.0 still holds one, so accept either.
+        forced = (command_set or "").upper()
+        self._forced_command_type = forced if forced in COMMAND_BYTES else None
         self._auto_command_type = self._command_type
         self._firmware_version = fw_version
         # What the firmware string alone picks, for logs and diagnostics
