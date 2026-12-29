@@ -222,7 +222,7 @@ The controllers remember being joined, even without power, and the official app 
 
 ## Testing a development branch
 
-Fixes are sometimes tested on a branch before a release.  HACS only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
+Fixes are sometimes tested on a branch before a release.  The Marketplace (HACS on 2026.10 and older) only offers releases, so a branch has to be installed by hand.  With the Terminal & SSH add-on, or any shell with access to your `config` folder, replace `BRANCH` with the branch name and run:
 
 ```sh
 cd /config
@@ -234,7 +234,7 @@ cp -r /tmp/idealled/idealLED-BRANCH/custom_components/ideal_led custom_component
 grep version custom_components/ideal_led/manifest.json
 ```
 
-Then restart Home Assistant (reloading the integration isn't enough).  Your existing devices carry over.  To go back, use Redownload in HACS and pick the release you want, or copy `ideal_led-backup` back into `custom_components/ideal_led` and restart.
+Then restart Home Assistant (reloading the integration isn't enough).  Your existing devices carry over.  To go back, choose **Install another version** in the Marketplace (**Redownload** in HACS on 2026.10 and older) and pick the release you want, or copy `ideal_led-backup` back into `custom_components/ideal_led` and restart.
 
 ## Running the tests
 
@@ -283,7 +283,7 @@ There is a Home Assistant custom component to let you control these lights.
 
 [![Open your Home Assistant instance and open this repository in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=8none1&repository=idealLED&category=integration)
 
-The button works on every version: it opens the Marketplace on Home Assistant 2026.11 and newer, and HACS on older versions.  Or add it by hand.
+The button works on every version: it opens the Marketplace on Home Assistant 2026.11 and newer, and HACS on older versions, where it needs HACS to be installed already.  Or add it by hand.
 
 **Home Assistant 2026.11 and newer** (HACS is now built in as the Marketplace):
 
@@ -292,7 +292,7 @@ The button works on every version: it opens the Marketplace on Home Assistant 20
 - The first time you add anything from a link, Home Assistant asks you to connect a GitHub account.  Both this step and the button above ask for it.
 - Install it from the page that opens, then restart Home Assistant
 
-**Home Assistant 2026.10 and older**, with HACS installed:
+**Home Assistant 2026.10 and older**, with [HACS installed](https://www.hacs.xyz/docs/use/download/download/):
 
 - HACS -> top right menu -> Custom Repositories
 - Paste the Github URL to this repo in to the Repository box
@@ -439,7 +439,7 @@ When opening an issue, please include:
 1. **Debug logs** - Enable debug logging, reproduce the issue, then capture the relevant log entries
 2. **Diagnostics** - On the device page, use the three dot menu and choose **Download diagnostics**, then attach the file.  It includes the firmware string, advert data and the command type in use
 3. **Home Assistant version** - Found in Settings → About
-4. **Integration version** - Found in HACS or the manifest.json
+4. **Integration version** - Found in the Marketplace, in HACS on 2026.10 and older, or in the manifest.json
 5. **Steps to reproduce** - What actions led to the problem
 
 ### Bluetooth Debugging
