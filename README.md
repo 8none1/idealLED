@@ -289,6 +289,7 @@ The button works on every version: it opens the Marketplace on Home Assistant 20
 
 - Settings -> Marketplace -> Add from link (top right)
 - Paste the Github URL to this repo and click Add.  If it asks for a type, choose Integration.
+- The first time you add anything from a link, Home Assistant asks you to connect a GitHub account.  Both this step and the button above ask for it.
 - Install it from the page that opens, then restart Home Assistant
 
 **Home Assistant 2026.10 and older**, with HACS installed:
@@ -303,7 +304,10 @@ Then:
 
 - iDeal LED devices should start to appear in your Integrations page
 
-To install a beta, choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
+To install a beta:
+
+- **2026.11 and newer**: open iDeal LED in the Marketplace, choose **Install another version** from its menu, and pick the one marked **Pre-release**.  **Include pre-releases**, in the same menu, offers betas as updates from then on.
+- **2026.10 and older**: choose **Redownload** on the integration in HACS, turn on **Show beta versions** and pick the version.
 
 ### Options
 
