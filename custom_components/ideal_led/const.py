@@ -20,7 +20,10 @@ DEFAULT_DETECT_POWER = True
 # TYPE2_LEGACY: the TYPE2 packets as sent up to 0.0.13.2 (5-bit colours, no
 # colour list framing or acks).  Kept as a way back in case the app-accurate
 # TYPE2 in 0.0.14 misbehaves on a device we haven't seen.
-COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "TYPE1", "TYPE2", "TYPE2_LEGACY"]
+# The values are lower case because Home Assistant only translates a
+# selector option whose key matches [a-z0-9-_]+.  The command sets
+# themselves keep their upper case names, see COMMAND_BYTES.
+COMMAND_SET_CHOICES = [COMMAND_SET_AUTO, "type1", "type2", "type2_legacy"]
 
 COMMAND_BYTES = {
     "TYPE1" : {

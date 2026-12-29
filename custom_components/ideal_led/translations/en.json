@@ -57,9 +57,9 @@
     "command_set": {
       "options": {
         "auto": "Auto (recommended)",
-        "TYPE1": "TYPE1",
-        "TYPE2": "TYPE2",
-        "TYPE2_LEGACY": "TYPE2 (old packets, up to 0.0.13.2)"
+        "type1": "TYPE1",
+        "type2": "TYPE2",
+        "type2_legacy": "TYPE2 (old packets, up to 0.0.13.2)"
       }
     },
     "paint_motion": {

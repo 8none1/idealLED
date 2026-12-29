@@ -26,10 +26,16 @@
       ]
     }
   ],
+  "categories": [
+    "lighting.led_strips_controllers"
+  ],
   "codeowners": [
     "@8none1"
   ],
   "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
   "dependencies": [
     "bluetooth",
     "frontend",
@@ -37,6 +43,7 @@
     "websocket_api"
   ],
   "documentation": "https://github.com/8none1/idealLED/",
+  "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/8none1/idealLED/issues",
   "requirements": [
@@ -44,6 +51,5 @@
     "bleak>=0.17.0",
     "bluetooth-sensor-state-data>=1.5.0"
   ],
-  "version": "0.2.0b1",
-  "integration_type": "device"
+  "version": "0.2.0b1"
 }
