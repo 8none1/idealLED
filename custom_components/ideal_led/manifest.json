@@ -58,5 +58,5 @@
     "bleak>=0.17.0",
     "bluetooth-sensor-state-data>=1.5.0"
   ],
-  "version": "0.2.2b2"
+  "version": "0.2.2b3"
 }

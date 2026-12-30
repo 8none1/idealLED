@@ -100,3 +100,81 @@ async def test_a_forced_command_set_wins(hass: HomeAssistant):
         assert "Hot Wheels" not in instance.effect_list
     finally:
         _stop(patches)
+
+
+async def test_an_image_sends_imag_then_mode(hass: HomeAssistant):
+    """IMAG shows nothing on its own: the app follows it with MODE 40 ms later."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, MT_ADVERT, fake)
+    try:
+        await instance.paint_leds({}, motion=instance.updated_paint_motion({"name": "move_left"}))
+        fake.writes.clear()
+        await instance.set_effect("Image 02", 255)
+        assert fake.names() == ["IMAG", "MODE", "LIGHT", "SPEED"]
+        assert _bodies(fake, b"IMAG") == [2]
+        # The picture's own motion, not a second setting: move_left is MODE 3
+        assert _bodies(fake, b"MODE") == [3]
+        assert instance.effect == "Image 02"
+    finally:
+        _stop(patches)
+
+
+async def test_changing_the_motion_under_a_picture_sends_mode_alone(hass: HomeAssistant):
+    """And does not pull the painted picture back onto the light."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, MT_ADVERT, fake)
+    try:
+        await instance.set_effect("Image 02", 255)
+        assert instance.showing_mt_image
+        fake.writes.clear()
+        await instance.paint_leds({}, motion=instance.updated_paint_motion({"name": "move_up"}))
+        assert fake.names() == ["MODE"]
+        assert _bodies(fake, b"MODE") == [5]
+        # The painted picture is still waiting to be sent, not on the light
+        assert instance.paint_motion.name == "move_up"
+    finally:
+        _stop(patches)
+
+
+async def test_the_motion_still_repaints_an_ordinary_tree(hass: HomeAssistant):
+    """The MODE-only path is for a preset picture, nothing else."""
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, TYPE1_ADVERT, fake)
+    try:
+        await instance.paint_leds({1: (255, 0, 0)})
+        fake.writes.clear()
+        await instance.paint_leds({}, motion=instance.updated_paint_motion({"name": "move_up"}))
+        assert "DATS" in fake.names()  # the whole picture, as before
+    finally:
+        _stop(patches)
+
+
+async def test_an_mt_tree_paints_on_20_by_26(hass: HomeAssistant):
+    fake = FakeLight()
+    entry, instance, patches = await _setup(hass, MT_ADVERT, fake)
+    try:
+        assert instance.paint_led_count == 520
+        assert (instance.paint_grid["columns"], instance.paint_grid["rows"]) == (20, 26)
+        # 0x0d is the mirrored tree of the usual format, not of this one
+        assert instance.paint_grid["mirror"] is False
+    finally:
+        _stop(patches)
+
+
+async def test_an_unknown_mt_tree_keeps_the_default_grid(hass: HomeAssistant):
+    """Nothing reports the grid, so an MT light we don't know gets the default.
+
+    0x04 is not in the MT lookup, so such a light only reaches TYPE1 by the
+    option, which is what somebody with a new MT light would do to get it
+    going.  It must not inherit the 0x03 tree's 20 x 26.
+    """
+    fake = FakeLight()
+    entry, instance, patches = await _setup(
+        hass, {0x5254: bytes.fromhex("005604")}, fake, options={"command_set": "type1"}
+    )
+    try:
+        assert instance.uses_mt_commands
+        assert (instance.paint_grid["columns"], instance.paint_grid["rows"]) == (20, 20)
+        assert instance.paint_led_count == 400
+    finally:
+        _stop(patches)

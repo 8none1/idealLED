@@ -52,12 +52,13 @@ from .const import (
     EFFECTS_TYPE1,
     EFFECTS_MT,
     ANIMATIONS_MT,
+    IMAGES_MT,
     EFFECTS_TYPE2,
     EFFECTS_TYPE2_LEGACY,
     STYLES_TYPE2,
 )
 
-from .paint import PAINT_EFFECT
+from .paint import PAINT_EFFECT, type1_mode_packet
 from .paint_device import PaintMixin
 from .gallery import GALLERY_EFFECTS
 from .gallery_device import RESTARTING_COMMANDS, GalleryMixin
@@ -1032,7 +1033,7 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
     def _effect_ids(self) -> dict:
         """HA effect name -> device effect id, for the command type in use."""
         if self.uses_mt_commands:
-            return EFFECTS_MT | ANIMATIONS_MT
+            return EFFECTS_MT | ANIMATIONS_MT | IMAGES_MT
         if self._command_type == "TYPE1":
             return EFFECTS_TYPE1
         if self._legacy:
@@ -1078,6 +1079,15 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
             self._command_type == "TYPE1"
             and (self._advert or {}).get("format") == "MT"
         )
+
+    @property
+    def showing_mt_image(self) -> bool:
+        """An MT- tree showing one of its preset pictures (issue #86).
+
+        Such a picture moves by MODE on its own, so the paint motion can be
+        changed without pulling the painted picture back onto the light.
+        """
+        return self.uses_mt_commands and self._effect in IMAGES_MT
 
     @property
     def style_active(self) -> bool:
@@ -1256,7 +1266,19 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
         effect_id = effect_ids[effect]
         self._paint_mark_stale()
 
-        if self.uses_mt_commands:
+        if self.uses_mt_commands and effect in IMAGES_MT:
+            # IMAG on its own shows nothing: the app follows it 40 ms later
+            # with MODE, which is the same command, and the same six values,
+            # that the painted picture moves by.  So a preset picture takes
+            # the light's paint motion rather than a setting of its own.
+            await self._write(_mt_packet(b"IMAG", effect_id))
+            await asyncio.sleep(0.04)
+            await self._write(type1_mode_packet(self._paint_motion))
+            await asyncio.sleep(0.06)
+            await self._write_light_type1(brightness)
+            await asyncio.sleep(0.06)
+            await self._write(self._speed_packet_type1(self._effect_speed))
+        elif self.uses_mt_commands:
             # The MT- trees take one byte, not the EFF colour frames, and
             # their animations have brightness but no speed (#86).
             animation = effect in ANIMATIONS_MT

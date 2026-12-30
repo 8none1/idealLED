@@ -74,11 +74,22 @@ The effects are not: one byte, not TYPE1's colour frames, which is why `EFF` did
 | brightness | `06 'LIGHT' v` | confirmed on the tree |
 | animation | `05 'ANIM' n`, n 1-25, brightness but no speed | confirmed on the tree |
 | colour | `07 'COLO' G R B` | confirmed on the tree |
-| preset picture | `05 'IMAG' n` | from the app's code only |
-| mode | `05 'MODE' n` | from the app's code only |
+| preset picture | `05 'IMAG' n`, n 1-25, then 40 ms later `05 'MODE' m` | confirmed on the tree |
+| mode | `05 'MODE' m`, m 1-6: static, blink, left, right, up, down | confirmed on the tree |
 
-The integration sends `EFFE` and `ANIM` for a light on an MT advert (`EFFECTS_MT`, `ANIMATIONS_MT`).
-`IMAG` and `MODE` are left out until somebody has run them on a tree.
+`IMAG` on its own shows nothing: the picture appears only once `MODE` follows it (`ImageFragment.sendImageData`).
+`MODE` is the same command, with the same six values, that ends a TYPE1 picture upload (section 10), so a
+preset picture and a painted one move by the same setting, and the integration drives both from the paint
+motion rather than keeping a second one.  `MODE` 7 ("snow") is in the app's code, is never offered by its own
+screens, and does nothing on this tree.
+
+Pixel painting needs no new commands here: the upload is the TYPE1 one (`DATS`, frames, `DATCP`, `MODE`),
+and only the grid differs.  The 0x03 tree is 20 strips of 26 LEDs, measured by its owner; nothing in the
+advert or the protocol reports a grid, and no command reads the LED count back, so other MT device types
+keep the default 20 x 20 until somebody measures one.
+
+The integration sends `EFFE`, `ANIM` and `IMAG` for a light on an MT advert (`EFFECTS_MT`,
+`ANIMATIONS_MT`, `IMAGES_MT`).  The app's text and icon entry is not implemented.
 
 advert type -> (deviceType, productType):
 1..12 set only deviceType (2038, 2032, 2026, 1116, 1318, 1619, -, 1001, 501, 3010, 2010, 1010), productType left as-is;

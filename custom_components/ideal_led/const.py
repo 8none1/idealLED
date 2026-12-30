@@ -100,8 +100,16 @@ EFFECTS_MT = {
 # speed (the app has no speed slider for these either).  Confirmed working
 # 1-25 on the tree in #86.
 ANIMATIONS_MT = {f"Animation {i:02d}": i for i in range(1, 26)}
-# Also in the app's Agreement class, and left out until somebody has run them:
-# 05 'IMAG' n (the 25 preset pictures) and 05 'MODE' n (how they move).
+# The same app's 25 preset pictures: 05 'IMAG' n, followed 40 ms later by
+# 05 'MODE' m, as the app sends them.  Without the MODE the picture does not
+# show at all.  Confirmed on the tree in #86.
+#
+# MODE is the command the painted picture already uses (paint.TYPE1_MOTIONS),
+# with the same six values, so a preset picture moves by the light's paint
+# motion rather than by a second setting of its own.  MODE 7 ("snow") is in
+# the app's code; its own screens never offer it and it does nothing on the
+# tree in #86.
+IMAGES_MT = {f"Image {i:02d}": i for i in range(1, 26)}
 EFFECTS_TYPE2 = {f"Effect {i:02d}": i for i in range(1, 10)} | {"Effect 10": 0}
 # TYPE2_LEGACY keeps the old list and ids
 EFFECTS_TYPE2_LEGACY = {f"Effect {i:02d}": i for i in range(1, 11)}

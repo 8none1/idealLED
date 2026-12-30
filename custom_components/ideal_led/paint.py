@@ -103,6 +103,15 @@ TYPE1_GRIDS: dict[int, tuple[int, int]] = {
     0x1B: (64, 16),
     0x1C: (20, 20),
 }
+# MT- trees (issue #86).  Their device type numbering is their own, so these
+# are a table of their own rather than rows in TYPE1_GRIDS: 0x03 in an MT
+# advert is not the light that 0x03 would be in the usual one.  Only the 0x03
+# tree is known, 20 strips of 26 LEDs, measured by its owner.  An MT light of
+# any other type falls back to TYPE1_DEFAULT_GRID, because nothing in the
+# advert or the protocol reports the grid and a wrong guess paints nonsense.
+TYPE1_MT_GRIDS: dict[int, tuple[int, int]] = {
+    0x03: (20, 26),
+}
 # TYPE1 lights with no known advert type: the only grid older apps knew
 TYPE1_DEFAULT_GRID = (20, 20)
 # Advert types whose picture shows mirrored left to right (issue #48 tree)

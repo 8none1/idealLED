@@ -74,7 +74,11 @@ class PaintMixin:
 
     @property
     def _paint_type1_grid(self) -> tuple[int, int]:
+        # Each advert format numbers its device types its own way, so the MT
+        # ones are looked up in their own table (issue #86)
         device_type = (self._advert or {}).get("device_type")
+        if self.uses_mt_commands:
+            return paint.TYPE1_MT_GRIDS.get(device_type, paint.TYPE1_DEFAULT_GRID)
         return paint.TYPE1_GRIDS.get(device_type, paint.TYPE1_DEFAULT_GRID)
 
     @property
@@ -83,12 +87,18 @@ class PaintMixin:
         if self._command_type != "TYPE1":
             return None
         columns, rows = self._paint_type1_grid
-        device_type = (self._advert or {}).get("device_type")
+        advert = self._advert or {}
+        # TYPE1_MIRRORED_TYPES is the usual format's numbering: an MT light
+        # with the same byte is a different light (issue #86)
+        mirrored = (
+            advert.get("format") in (None, "TR")
+            and advert.get("device_type") in paint.TYPE1_MIRRORED_TYPES
+        )
         return {
             "columns": columns,
             "rows": rows,
             "column_major": True,
-            "mirror": device_type in paint.TYPE1_MIRRORED_TYPES,
+            "mirror": mirrored,
         }
 
     @property
@@ -236,6 +246,15 @@ class PaintMixin:
             changes, full=full, replace=replace, motion=motion, led_motions=led_motions,
             all_motion=all_motion,
         )
+        # An MT- tree showing a preset picture moves it with MODE on its own,
+        # and that is the same motion (issue #86).  Changing only the motion
+        # therefore sends MODE alone: re-uploading the picture here would pull
+        # the painted one onto a light the user had just put a preset on.  The
+        # picture stays dirty, so the next real paint still sends it all.
+        if motion is not None and not changes and self.showing_mt_image:
+            async with self.command_lock:
+                await self._write(paint.type1_mode_packet(self._paint_motion))
+            return True
         self._paint_generation += 1
         generation = self._paint_generation
         async with self.command_lock:
