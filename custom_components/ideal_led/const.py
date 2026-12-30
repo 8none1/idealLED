@@ -95,7 +95,10 @@ STYLES_TYPE2 = {f"Style {i:02d}": i - 1 for i in range(1, 11)}
 # Bluetooth local name prefixes of supported controllers.  Keep in sync with
 # the "bluetooth" matchers in manifest.json (HA reads those for discovery).
 #   - issue #51: ULK-xxxxxx is a 2 m x 2 m LED curtain using the iDeal LED app
-NAME_PREFIXES = ("ISP-", "IDL-", "ULK-")
+#   - issue #86: MT-xxxxxx is a Koopower tree sold with the older "Magical
+#     LED" app (com.winkison.ledlight), the same vendor codebase as the TYPE1
+#     ledlight protocol
+NAME_PREFIXES = ("ISP-", "IDL-", "ULK-", "MT-")
 
 # Model (the last part of the firmware string) -> command type.
 #   - issue #51: R002-11 (firmware TR2312R002-11, the ULK- curtain) is TYPE1
@@ -145,6 +148,27 @@ ADVERT_DEVICE_TYPE_INDEX = 2  # index into the data *after* the company id
 ADVERT_NEW_DEVICE_INDEX = 6
 ADVERT_LED_COUNT_INDEX = 8
 ADVERT_SEGMENT_LEDS_INDEX = 10
+# A third advert format on the same company id (issue #86): data starting
+# 00 56 instead of 00 61, then a device type byte in the same place.  Seen on
+# an MT-xxxxxx Koopower tree sold with the "Magical LED" app, which reported
+# no firmware string at all, so without this the command set fell back to the
+# TYPE2 default and nothing the integration sent did anything.
+#
+# The app accepts these adverts too: its "TR" match loop returns after the
+# first byte, so anything starting 0x54 matches, and it reads the device type
+# from the same place.  Type 0x03 only sets the app's deviceType and leaves
+# productType at its default, which is a ledlight product, so the app drives
+# this tree with TYPE1.  The hardware in #86 agrees: LEDON/LEDOFF, COLO and
+# LIGHT all work, and the TYPE2 commands do nothing.
+#
+# The device type numbering is still its own: do not read it against
+# ADVERT_TYPE_LOOKUP.  No LED count or "new device" flag has been decoded for
+# this format.
+ADVERT_MT_DATA_PREFIX = bytes([0x00, 0x56])
+ADVERT_MT_TYPE_LOOKUP = {
+    0x03 : "TYPE1",
+}
+
 # The app's second advert format (BleConfig.matchProduct2, "AiTURE"): company
 # id 0x05d6, data starting 'AT'.  It has no device type byte; the app drives
 # these lights as smartlights (ConnectDialog forces product type 3), so TYPE2.

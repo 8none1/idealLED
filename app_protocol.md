@@ -54,6 +54,16 @@ productType comes from the **advert**, not the firmware string
 (AD offset 5 = data index 2 after the company id, matching `ADVERT_DEVICE_TYPE_INDEX`.)
 Quirk: the "TR" match loop returns after checking only the first byte, so anything starting 0x54 matches.
 
+Because of that quirk the app also accepts adverts whose data is `00 56 <type>` rather than `00 61 <type>`,
+and still reads the device type from AD offset 5.  Issue #86 reported one: an `MT-xxxxxx` Koopower tree sold
+with the older "Magical LED" app (`com.winkison.ledlight`, the same vendor codebase), advertising
+`54 52 00 56 03`.  Device type 3 is in the "set only deviceType" range below, so it leaves productType at its
+default, and the default product (0, the tree) is a `ledlight` product, i.e. TYPE1.  That matches the
+hardware: on that tree `LEDON`/`LEDOFF`, `COLO` and `LIGHT` all work, while the TYPE2 commands do nothing.
+The integration reads this as the "MT" advert format and keeps its device type numbering separate from the
+`00 61` one, since nothing says the two agree.  Not yet confirmed from a capture: `EFF`, `SPEED` and `MODE`
+have no visible effect on that tree, while `ANIM` 1-25 works.
+
 advert type -> (deviceType, productType):
 1..12 set only deviceType (2038, 2032, 2026, 1116, 1318, 1619, -, 1001, 501, 3010, 2010, 1010), productType left as-is;
 13 -> (2020, **0** Christmas tree, TreeControlActivity);

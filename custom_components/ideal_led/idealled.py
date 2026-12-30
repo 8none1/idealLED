@@ -41,6 +41,8 @@ from .const import (
     ADVERT_LED_COUNT_INDEX,
     ADVERT_SEGMENT_LEDS_INDEX,
     ADVERT_TYPE_LOOKUP,
+    ADVERT_MT_DATA_PREFIX,
+    ADVERT_MT_TYPE_LOOKUP,
     ADVERT_AT_COMPANY_ID,
     ADVERT_AT_DATA_PREFIX,
     ADVERT_UNSUPPORTED_TYPES,
@@ -145,8 +147,12 @@ def parse_advert(manufacturer_data: dict) -> dict:
     """Describe the advert manufacturer data (issues #48, #62).
 
     `manufacturer_data` is bleak/HA style: {company_id: bytes after the id}.
-    "format" is "TR" (company 0x5254, data 00 61 <device type> ...), "AT"
+    "format" is "TR" (company 0x5254, data 00 61 <device type> ...), "MT"
+    (the same company, data 00 56 <device type>, issue #86), "AT"
     (company 0x05d6, data 'AT' ..., no device type) or None.
+
+    Each format numbers its device types its own way, so "device_type" only
+    means anything alongside "format".
     """
     info = {
         "raw": {
@@ -175,6 +181,11 @@ def parse_advert(manufacturer_data: dict) -> dict:
                     data[ADVERT_SEGMENT_LEDS_INDEX:ADVERT_SEGMENT_LEDS_INDEX + 2], "big"
                 )
             return info
+        if data.startswith(ADVERT_MT_DATA_PREFIX) and len(data) > ADVERT_DEVICE_TYPE_INDEX:
+            info["matched"] = True
+            info["format"] = "MT"
+            info["device_type"] = data[ADVERT_DEVICE_TYPE_INDEX]
+            return info
     data = manufacturer_data.get(ADVERT_AT_COMPANY_ID)
     if data is not None and bytes(data).startswith(ADVERT_AT_DATA_PREFIX):
         info["matched"] = True
@@ -188,9 +199,12 @@ def advert_command_type(info: dict | None) -> str | None:
         return None
     if info.get("format") == "AT":
         return "TYPE2"
-    if info.get("device_type") is not None:
-        return ADVERT_TYPE_LOOKUP.get(info["device_type"])
-    return None
+    device_type = info.get("device_type")
+    if device_type is None:
+        return None
+    if info.get("format") == "MT":
+        return ADVERT_MT_TYPE_LOOKUP.get(device_type)
+    return ADVERT_TYPE_LOOKUP.get(device_type)
 
 
 def discovery_verdict(name: str | None, manufacturer_data: dict) -> tuple[bool, str]:
@@ -204,14 +218,21 @@ def discovery_verdict(name: str | None, manufacturer_data: dict) -> tuple[bool, 
     info = parse_advert(manufacturer_data or {})
     named = (name or "").lower().startswith(tuple(p.lower() for p in NAME_PREFIXES))
     device_type = info["device_type"]
-    if device_type in ADVERT_UNSUPPORTED_TYPES:
+    # Each format numbers its types its own way, so this list is the TR one
+    if info["format"] == "TR" and device_type in ADVERT_UNSUPPORTED_TYPES:
         return False, f"advert type 0x{device_type:02x} is a product this integration doesn't support"
     if advert_command_type(info) is not None:
         return True, f"advert {info['format']} type {device_type} -> {advert_command_type(info)}"
     if named:
         return True, "name prefix"
     if info["matched"]:
-        return False, f"advert type 0x{device_type:02x} is unknown and the name is not ISP-, IDL- or ULK-"
+        known = ", ".join(p.rstrip("-") for p in NAME_PREFIXES)
+        if device_type is None:
+            return False, f"advert {info['format']} carries no device type and the name is not {known}"
+        return False, (
+            f"advert {info['format']} type 0x{device_type:02x} is unknown "
+            f"and the name is not {known}"
+        )
     return False, "no matching name or advert"
 
 
@@ -440,9 +461,16 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
         model = model[second_r_index:] if second_r_index != -1 else None
         LOGGER.debug(f"Model: {model}")
         if model is None:
-            LOGGER.error(f"Could not detect model from firmware version: {self._firmware_version}.  Defaulting to a TYPE2 device")
+            # Return None, not a model string: a light that reported nothing
+            # used to be recorded as "R012-01", which belongs to a different
+            # light, and sent issue #86 looking for a TYPE2 fault that was
+            # really an unread firmware string.
+            LOGGER.error(
+                "Could not detect model from firmware version: %s.  Defaulting to a TYPE2 device",
+                self._firmware_version,
+            )
             self._command_type = "TYPE2"
-            return "R012-01"
+            return None
         else:
             LOGGER.debug(f"{COMMAND_LOOKUP.items()}")
             self._command_type = next((k for k, v in COMMAND_LOOKUP.items() if model in v), "TYPE2")
@@ -656,9 +684,16 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
 
     @property
     def advert_device_type(self) -> str | None:
-        """Human readable advert device type, e.g. 'Advert type 0x0d'."""
+        """Human readable advert device type, e.g. 'Advert type 0x0d'.
+
+        A format other than TR names itself ('Advert type MT 0x03'), because
+        each one numbers its device types its own way and this string is also
+        what _recall_advert reads back from the device page.
+        """
         if self._advert and self._advert["device_type"] is not None:
-            return f"Advert type 0x{self._advert['device_type']:02x}"
+            fmt = self._advert.get("format")
+            prefix = "" if fmt in (None, "TR") else f"{fmt} "
+            return f"Advert type {prefix}0x{self._advert['device_type']:02x}"
         if self._advert and self._advert.get("format") == "AT":
             return "Advert format AT"
         return None
@@ -717,9 +752,14 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
         not be heard for a long time.
         """
         device = self._registry_device(dr.async_get(self._hass))
-        match = re.fullmatch(r"Advert type 0x([0-9a-f]{2})", (device and device.hw_version) or "")
+        match = re.fullmatch(
+            r"Advert type (?:([A-Z]{2}) )?0x([0-9a-f]{2})", (device and device.hw_version) or ""
+        )
         if match:
-            self._advert = parse_advert({}) | {"device_type": int(match[1], 16)}
+            self._advert = parse_advert({}) | {
+                "format": match[1] or "TR",
+                "device_type": int(match[2], 16),
+            }
 
     def refresh_advert(self) -> None:
         """Read the last advert HA saw for this device and act on a new device type.

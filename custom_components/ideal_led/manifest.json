@@ -12,6 +12,9 @@
       "local_name": "ULK-*"
     },
     {
+      "local_name": "MT-*"
+    },
+    {
       "manufacturer_id": 21076,
       "manufacturer_data_start": [
         0,
@@ -23,6 +26,13 @@
       "manufacturer_data_start": [
         65,
         84
+      ]
+    },
+    {
+      "manufacturer_id": 21076,
+      "manufacturer_data_start": [
+        0,
+        86
       ]
     }
   ],
@@ -51,5 +61,5 @@
     "bleak>=0.17.0",
     "bluetooth-sensor-state-data>=1.5.0"
   ],
-  "version": "0.2.1"
+  "version": "0.2.2b1"
 }
