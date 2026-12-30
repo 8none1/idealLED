@@ -82,6 +82,26 @@ COMMAND_BYTES = {
 # ids they always had, so automations still show the same pattern, and
 # "Effect 10" now sends id 0, the one HA never sent.
 EFFECTS_TYPE1 = {f"Effect {i:02d}": i for i in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12)}
+
+# The MT- trees (issue #86).  They use the TYPE1 framing, key and
+# characteristic, and the same LEDON/LEDOFF, COLO, LIGHT and SPEED, but their
+# own effect command: 05 'EFFE' n, one byte, instead of the EFF colour frames.
+# From the "Magical LED" APK (com.pinkysinyeeho.magicalled), decompiled by
+# derDaywalker in #86 and confirmed by hand on the tree with nRF Connect:
+# EFFE 1-5, SPEED and LIGHT all do what they say.  The names are the app's.
+EFFECTS_MT = {
+    "Blink"      : 1,
+    "Hot Wheels" : 2,
+    "Meteor"     : 3,
+    "Chase"      : 4,
+    "Explosion"  : 5,
+}
+# The same app's animated gallery: 05 'ANIM' n, n 1-25, brightness but no
+# speed (the app has no speed slider for these either).  Confirmed working
+# 1-25 on the tree in #86.
+ANIMATIONS_MT = {f"Animation {i:02d}": i for i in range(1, 26)}
+# Also in the app's Agreement class, and left out until somebody has run them:
+# 05 'IMAG' n (the 25 preset pictures) and 05 'MODE' n (how they move).
 EFFECTS_TYPE2 = {f"Effect {i:02d}": i for i in range(1, 10)} | {"Effect 10": 0}
 # TYPE2_LEGACY keeps the old list and ids
 EFFECTS_TYPE2_LEGACY = {f"Effect {i:02d}": i for i in range(1, 11)}
@@ -95,9 +115,12 @@ STYLES_TYPE2 = {f"Style {i:02d}": i - 1 for i in range(1, 11)}
 # Bluetooth local name prefixes of supported controllers.  Keep in sync with
 # the "bluetooth" matchers in manifest.json (HA reads those for discovery).
 #   - issue #51: ULK-xxxxxx is a 2 m x 2 m LED curtain using the iDeal LED app
-#   - issue #86: MT-xxxxxx is a Koopower tree sold with the older "Magical
-#     LED" app (com.winkison.ledlight), the same vendor codebase as the TYPE1
-#     ledlight protocol
+#   - issue #86: MT-xxxxxx is a Koopower tree sold with the "Magical LED" app
+#     (com.pinkysinyeeho.magicalled).  This one is deliberately NOT a matcher
+#     in manifest.json: "MT-" is three characters and would offer any device
+#     whose name starts that way to every user.  These trees do advertise the
+#     manufacturer data, so the advert matcher finds them; the prefix here
+#     only saves an MT light whose advert device type we don't know yet.
 NAME_PREFIXES = ("ISP-", "IDL-", "ULK-", "MT-")
 
 # Model (the last part of the firmware string) -> command type.

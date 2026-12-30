@@ -114,3 +114,17 @@ async def test_the_type_survives_a_restart(hass, hw_version, format_, command_ty
     IDEALLEDInstance._recall_advert(instance)
     assert instance._advert["format"] == format_
     assert advert_command_type(instance._advert) == command_type
+
+
+def test_the_mt_name_prefix_alone_does_not_discover():
+    """"MT-" is short enough to match other vendors' devices, so it is not a
+    manifest matcher: a device has to advertise the manufacturer data first."""
+    import json
+    from pathlib import Path
+
+    manifest = json.loads(
+        (Path(__file__).parent.parent / "custom_components" / "ideal_led" / "manifest.json").read_text()
+    )
+    names = [m.get("local_name") for m in manifest["bluetooth"]]
+    assert "MT-*" not in names
+    assert {"manufacturer_id": 0x5254, "manufacturer_data_start": [0, 0x56]} in manifest["bluetooth"]

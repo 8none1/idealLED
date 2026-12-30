@@ -50,6 +50,8 @@ from .const import (
     FIRMWARE_READ_ATTEMPTS,
     COMMAND_SET_AUTO,
     EFFECTS_TYPE1,
+    EFFECTS_MT,
+    ANIMATIONS_MT,
     EFFECTS_TYPE2,
     EFFECTS_TYPE2_LEGACY,
     STYLES_TYPE2,
@@ -141,6 +143,16 @@ WrapFuncType = TypeVar("WrapFuncType", bound=Callable[..., Any])
 def bytearray_to_hex_format(byte_array):
     hex_strings = ["0x{:02x}".format(byte) for byte in byte_array]
     return hex_strings
+
+
+def _mt_packet(name: bytes, value: int) -> bytearray:
+    """[length] name value, zero padded to 16 bytes (issue #86).
+
+    The length byte is the payload length, as everywhere else in this
+    protocol: 05 'EFFE' n, 05 'ANIM' n.
+    """
+    body = name + bytes([value])
+    return bytearray([len(body)]) + body + bytes(15 - len(body))
 
 
 def parse_advert(manufacturer_data: dict) -> dict:
@@ -1019,6 +1031,8 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
 
     def _effect_ids(self) -> dict:
         """HA effect name -> device effect id, for the command type in use."""
+        if self.uses_mt_commands:
+            return EFFECTS_MT | ANIMATIONS_MT
         if self._command_type == "TYPE1":
             return EFFECTS_TYPE1
         if self._legacy:
@@ -1052,6 +1066,18 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
     def supports_styles(self) -> bool:
         """TYPE2 two-colour styles (and so the "Second colour" light)."""
         return self._command_type == "TYPE2"
+
+    @property
+    def uses_mt_commands(self) -> bool:
+        """An MT- tree (issue #86): TYPE1, but its own effects.
+
+        The advert format says which hardware family this is, so a light
+        forced to TYPE2 in the options still gets the TYPE2 effects.
+        """
+        return (
+            self._command_type == "TYPE1"
+            and (self._advert or {}).get("format") == "MT"
+        )
 
     @property
     def style_active(self) -> bool:
@@ -1230,7 +1256,17 @@ class IDEALLEDInstance(PaintMixin, GalleryMixin, StripMixin):
         effect_id = effect_ids[effect]
         self._paint_mark_stale()
 
-        if self._command_type == "TYPE1":
+        if self.uses_mt_commands:
+            # The MT- trees take one byte, not the EFF colour frames, and
+            # their animations have brightness but no speed (#86).
+            animation = effect in ANIMATIONS_MT
+            await self._write(_mt_packet(b"ANIM" if animation else b"EFFE", effect_id))
+            await asyncio.sleep(0.06)
+            await self._write_light_type1(brightness)
+            if not animation:
+                await asyncio.sleep(0.06)
+                await self._write(self._speed_packet_type1(self._effect_speed))
+        elif self._command_type == "TYPE1":
             # ledlight LightEffectsActivity: the EFF frames, then 60 ms later
             # LIGHT, then 60 ms later SPEED.  Up to 0.0.13 HA sent a fixed
             # LIGHT 0x0C (12%) first and no SPEED.

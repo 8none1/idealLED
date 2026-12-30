@@ -56,13 +56,29 @@ Quirk: the "TR" match loop returns after checking only the first byte, so anythi
 
 Because of that quirk the app also accepts adverts whose data is `00 56 <type>` rather than `00 61 <type>`,
 and still reads the device type from AD offset 5.  Issue #86 reported one: an `MT-xxxxxx` Koopower tree sold
-with the older "Magical LED" app (`com.winkison.ledlight`, the same vendor codebase), advertising
+with the "Magical LED" app (`com.pinkysinyeeho.magicalled`), advertising
 `54 52 00 56 03`.  Device type 3 is in the "set only deviceType" range below, so it leaves productType at its
 default, and the default product (0, the tree) is a `ledlight` product, i.e. TYPE1.  That matches the
 hardware: on that tree `LEDON`/`LEDOFF`, `COLO` and `LIGHT` all work, while the TYPE2 commands do nothing.
 The integration reads this as the "MT" advert format and keeps its device type numbering separate from the
-`00 61` one, since nothing says the two agree.  Not yet confirmed from a capture: `EFF`, `SPEED` and `MODE`
-have no visible effect on that tree, while `ANIM` 1-25 works.
+`00 61` one, since nothing says the two agree.
+
+derDaywalker then decompiled that APK and read the commands out of its `Agreement` class (#86).  The framing,
+the key and the characteristic are the usual ones, and so are `LEDON`/`LEDOFF`, `COLO`, `LIGHT` and `SPEED`.
+The effects are not: one byte, not TYPE1's colour frames, which is why `EFF` did nothing on this tree.
+
+| command | bytes (pre-encryption) | state |
+|---|---|---|
+| effect | `05 'EFFE' n`, n 1-5: Blink, Hot Wheels, Meteor, Chase, Explosion | confirmed on the tree |
+| speed | `06 'SPEED' v` | confirmed on the tree |
+| brightness | `06 'LIGHT' v` | confirmed on the tree |
+| animation | `05 'ANIM' n`, n 1-25, brightness but no speed | confirmed on the tree |
+| colour | `07 'COLO' G R B` | confirmed on the tree |
+| preset picture | `05 'IMAG' n` | from the app's code only |
+| mode | `05 'MODE' n` | from the app's code only |
+
+The integration sends `EFFE` and `ANIM` for a light on an MT advert (`EFFECTS_MT`, `ANIMATIONS_MT`).
+`IMAG` and `MODE` are left out until somebody has run them on a tree.
 
 advert type -> (deviceType, productType):
 1..12 set only deviceType (2038, 2032, 2026, 1116, 1318, 1619, -, 1001, 501, 3010, 2010, 1010), productType left as-is;
