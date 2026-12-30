@@ -228,11 +228,18 @@ class iDealLedFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             await self._instance.turn_on()
             await asyncio.sleep(1)
             await self._instance.turn_off()
-        except (Exception) as error:
-            raise error
+        except Exception as error:  # noqa: BLE001  the light can fail in many ways
+            # Return the error rather than raise it, so async_step_validate can
+            # show the retry form and the user can move the light closer.
+            LOGGER.warning("%s: validation failed: %s", self.mac, error)
             return error
         finally:
-            await self._instance.stop()
+            # A dropped link can make the disconnect itself fail; that must not
+            # escape either, or the retry form is skipped again.
+            try:
+                await self._instance.stop()
+            except Exception as error:  # noqa: BLE001
+                LOGGER.debug("%s: disconnect after validation failed: %s", self.mac, error)
 
     @staticmethod
     @callback
