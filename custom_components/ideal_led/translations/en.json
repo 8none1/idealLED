@@ -135,5 +135,19 @@
         }
       }
     }
+  },
+  "entity": {
+    "select": {
+      "paint_motion": {
+        "state": {
+          "still": "Still",
+          "blink": "Blink",
+          "move_left": "Move left",
+          "move_right": "Move right",
+          "move_up": "Move up",
+          "move_down": "Move down"
+        }
+      }
+    }
   }
 }

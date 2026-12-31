@@ -194,6 +194,24 @@ class PaintMixin:
             motion = paint.Motion(speed=motion.speed)
         self._paint_motion = motion
 
+    def set_paint_motion_only(self, motion: Motion) -> bool:
+        """Keep a motion without sending anything.  True when it changed.
+
+        For a light with nothing painted: uploading the picture to carry the
+        motion would upload an empty one and blank the light (and turn it on
+        to do it).  The motion goes out with the next picture instead.
+        """
+        if self.per_led_motion:
+            # Their names live per LED; only the speed is the picture's
+            motion = paint.Motion(speed=motion.speed)
+        if motion == self._paint_motion:
+            return False
+        self._paint_motion = motion
+        # The motion is part of the whole upload, so the next send is a full one
+        self._paint_dirty_full = True
+        self._paint_changed()
+        return True
+
     def add_paint_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._paint_listeners.append(listener)
 

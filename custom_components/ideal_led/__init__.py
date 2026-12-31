@@ -12,7 +12,7 @@ from . import gallery_api, paint_api, strip_api
 import logging
 
 LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["light", "number"]
+PLATFORMS = ["light", "number", "select"]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -76,7 +76,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.options.get(CONF_DETECT_POWER, DEFAULT_DETECT_POWER):
         entry.async_on_unload(instance.async_track_presence())
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The light entity is what names the device, and Home Assistant builds the
+    # other entities' ids from the device name, so set the light up first: a
+    # device still unnamed when the speed slider or the motion select arrives
+    # leaves them named after the config entry title instead.
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[:1])
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[1:])
     # After the entities: setting them up resets the state
     entry.async_on_unload(gallery_api.async_attach_device(hass, instance))
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
