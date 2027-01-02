@@ -535,7 +535,11 @@ class IdealLedPaintCard extends HTMLElement {
     this._send({ motion: changes }).finally(() => { this._motionSending -= 1; });
   }
 
-  _shift(delta) {
+  // Move the whole picture one LED along, wrapping round. On a matrix, dCol
+  // and dRow are screen directions, so a pixel stays in its row or column.
+  // On a strip, dCol is along the wire and there is no dRow.
+  _shift(dCol, dRow = 0) {
+    const grid = this._grid;
     const count = this._ledCount;
     const colours = [];
     // Per-LED motion lights: the motions move with the colours.
@@ -544,7 +548,13 @@ class IdealLedPaintCard extends HTMLElement {
       colours[led] = colour && this._perLed ? [...colour, this._motionOf(led)] : colour;
     }
     for (let led = 1; led <= count; led++) {
-      const from = ((((led - 1 - delta) % count) + count) % count) + 1;
+      let from;
+      if (grid) {
+        const [row, col] = this._cellOf(led);
+        from = this._gridLed((row - dRow + grid.rows) % grid.rows, (col - dCol + grid.columns) % grid.columns);
+      } else {
+        from = ((led - 1 - dCol + count) % count) + 1;
+      }
       this._set(led, colours[from] ? [...colours[from]] : null);
     }
   }
@@ -552,6 +562,13 @@ class IdealLedPaintCard extends HTMLElement {
   _setBrush(colour, render = true) {
     this._brush = [...colour];
     if (render) this._updateColour();
+  }
+
+  // The LED at a screen row and column of a matrix: the reverse of _cellOf.
+  _gridLed(row, col) {
+    const grid = this._grid;
+    const devCol = this._mirror() ? grid.columns - 1 - col : col;
+    return (grid.column_major ? devCol * grid.rows + row : row * grid.columns + devCol) + 1;
   }
 
   _ledAt(event) {
@@ -563,11 +580,8 @@ class IdealLedPaintCard extends HTMLElement {
     if (col < 0 || col >= columns || row < 0) return null;
     const grid = this._grid;
     if (grid) {
-      // Screen column back to device column, then device index to LED.
       if (row >= grid.rows) return null;
-      const devCol = this._mirror() ? grid.columns - 1 - col : col;
-      const index = grid.column_major ? devCol * grid.rows + row : row * grid.columns + devCol;
-      const gridLed = index + 1;
+      const gridLed = this._gridLed(row, col);
       return gridLed <= this._ledCount ? gridLed : null;
     }
     const flipped = this._serpentine() && row % 2 === 1;
@@ -832,8 +846,10 @@ class IdealLedPaintCard extends HTMLElement {
             <label data-show="speed"><span data-text="speed"></span>
               <input type="range" data-motion="speed" min="1" max="100"><span></span></label>
             <div class="shift"><span data-text="shift"></span>
-              <button data-shift="-1"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
-              <button data-shift="1"><ha-icon icon="mdi:chevron-right"></ha-icon></button></div>
+              <button data-shift="-1,0" data-label="move_left"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
+              <button data-shift="1,0" data-label="move_right"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
+              <button data-shift="0,-1" data-label="move_up" hidden><ha-icon icon="mdi:chevron-up"></ha-icon></button>
+              <button data-shift="0,1" data-label="move_down" hidden><ha-icon icon="mdi:chevron-down"></ha-icon></button></div>
           </div>
           <div class="panel pattern" data-panel="pattern">
             <div class="note" data-text="pattern_help"></div>
@@ -902,7 +918,7 @@ class IdealLedPaintCard extends HTMLElement {
       patternPanel.querySelector(".yaml"), patternPanel.querySelector('[data-note="copy_yaml"]')));
     patternPanel.querySelector('[data-pattern="apply"]').addEventListener("click", () => this._applyPattern());
     for (const button of this._root.querySelectorAll(".shift button")) {
-      button.addEventListener("click", () => this._shift(Number(button.dataset.shift)));
+      button.addEventListener("click", () => this._shift(...button.dataset.shift.split(",").map(Number)));
     }
     const presets = this._root.querySelector(".presets");
     for (const colour of PRESETS) presets.appendChild(this._swatch(colour));
@@ -1015,6 +1031,12 @@ class IdealLedPaintCard extends HTMLElement {
   _renderMotion() {
     if (!this._root) return;
     this._updateMovingDot();
+    for (const button of this._root.querySelectorAll(".shift button")) {
+      button.title = this._motionLabel(button.dataset.label);
+      button.setAttribute("aria-label", button.title);
+      // Up and down only mean something on a matrix.
+      if (!button.dataset.shift.endsWith(",0")) button.hidden = !this._grid;
+    }
     const select = this._root.querySelector(".motion select");
     const key = this._motions.join(",") + this._lang();
     if (select.dataset.key !== key) {

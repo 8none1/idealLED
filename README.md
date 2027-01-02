@@ -126,7 +126,7 @@ Every LED can have its own motion.  Pick the **Pixel effect** tool (the second b
 
 <img src="docs/images/paint-motion-tab.png" width="331" alt="The Motion tab with the speed slider and the shift buttons">
 
-**Speed** sets how fast the moving LEDs breathe or flash; it applies to all of them.  **Shift picture** moves the whole picture one LED along.  On strips and curtains, opening this tab also picks the Pixel effect tool.  Trees and matrix lights have one motion for the whole picture instead (still, blink, or moving left, right, up or down), picked here.
+**Speed** sets how fast the moving LEDs breathe or flash; it applies to all of them.  **Shift picture** moves the whole picture one LED along: left or right, and on trees and matrix lights also up or down.  What leaves one edge comes back at the opposite one.  On strips and curtains, opening this tab also picks the Pixel effect tool.  Trees and matrix lights have one motion for the whole picture instead (still, blink, or moving left, right, up or down), picked here.
 
 **Pattern tab**
 
